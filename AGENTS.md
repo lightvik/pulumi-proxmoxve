@@ -24,6 +24,7 @@ pulumi up ──► program/__main__.py: registers every resource ◄───�
 | `proxmoxve_deploy/graph.py` | Orders the resources |
 | `proxmoxve_deploy/program/` | The Pulumi program. Knows nothing about particular resource types |
 | `docs/inventory.yaml.j2` | Reference of every field |
+| `docs/known_issues.md` | Known gaps and what was never tried on a real Proxmox VE |
 | `examples/` | Inventories to start from |
 | `tests/compat/` | An inventory and what version 0.0.1 registered for it |
 
@@ -43,6 +44,7 @@ The tests then check the rest: `test_contract.py` compares the models with the S
 - Messages for the user are in Russian and say what to do. They never contain values from the inventory: those may be secrets.
 - Errors the user can fix are `UserError`. Everything else should fail with a traceback.
 - Mocks accept values that the real provider rejects. Before a release, run `preview` of the reference and `deploy` of a real inventory against a throwaway Proxmox VE.
+- Keep `docs/known_issues.md` current: remove what you fixed or tried on a real Proxmox VE, add what you found and left.
 
 ## Checks
 
