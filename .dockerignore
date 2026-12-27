@@ -1,0 +1,5 @@
+# The image needs only these.
+*
+!requirements.txt
+!proxmoxve_deploy/
+**/__pycache__/

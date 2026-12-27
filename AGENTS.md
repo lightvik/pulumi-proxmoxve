@@ -18,7 +18,8 @@ pulumi up ──► program/__main__.py: registers every resource ◄───�
 | `proxmoxve_deploy/commands.py` | What the commands do |
 | `proxmoxve_deploy/engine.py` | Runs the Pulumi CLI, reads the state |
 | `proxmoxve_deploy/template.py`, `proxmox_api.py` | Template rendering and the functions that query Proxmox |
-| `proxmoxve_deploy/loader.py` | Reads the YAML and turns errors into messages with the place in the file |
+| `proxmoxve_deploy/loader.py` | Validates the inventory and turns errors into messages with the place in the file |
+| `proxmoxve_deploy/yaml_reader.py` | Reads YAML without its traps: base-60 and octal numbers, dates, repeated keys |
 | `proxmoxve_deploy/models/` | One class per resource: fields, SDK class, Pulumi name, dependencies |
 | `proxmoxve_deploy/graph.py` | Orders the resources |
 | `proxmoxve_deploy/program/` | The Pulumi program. Knows nothing about particular resource types |
@@ -28,10 +29,11 @@ pulumi up ──► program/__main__.py: registers every resource ◄───�
 
 ## Adding a resource or a field
 
-1. Describe it in `models/`. A resource is a subclass of `Resource` with `sdk_class` and `label`. Fields are named like the SDK arguments; use `serialization_alias` where the inventory name differs. Secrets are `SecretStr`.
+1. Describe it in `models/`. A resource is a subclass of `Resource` with `sdk_class` and `label`. Fields are named like the SDK arguments; use `serialization_alias` where the inventory name differs. Secrets, and free text that may hold them, are `SecretStr`. Set `id_field` if the ID in Proxmox equals `name` by default.
 2. Add the resource to its section in `Inventory`.
-3. `provides()` and `requires()` connect it with other resources through string keys such as `storage:local`. A key nobody provides is ignored.
-4. Describe every field in `docs/inventory.yaml.j2`, in Russian.
+3. An empty value (`field:` or `field: ""`) means "not set" in every model; do not handle it again.
+4. `provides()` and `requires()` connect it with other resources through string keys such as `storage:local`. A key nobody provides is ignored.
+5. Describe every field in `docs/inventory.yaml.j2`, in Russian.
 
 The tests then check the rest: `test_contract.py` compares the models with the SDK, `test_docs.py` renders the reference, registers it in a mock engine and requires every field to be there.
 

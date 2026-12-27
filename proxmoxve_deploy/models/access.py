@@ -5,23 +5,19 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import ClassVar
 
-from pydantic import Field, PrivateAttr, SecretStr, model_validator
+from pydantic import PrivateAttr, SecretStr, model_validator
 
-from .base import Resource, Spec
+from .base import LocalName, Resource, Spec
 
 
 class Role(Resource):
     sdk_class: ClassVar[str] = "RoleLegacy"
     label: ClassVar[str] = "role-{name}"
+    id_field: ClassVar[str] = "role_id"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     role_id: str | None = None
     privileges: list[str]
-
-    @model_validator(mode="after")
-    def _id_from_name(self) -> Role:
-        self.role_id = self.role_id or self.name
-        return self
 
     def provides(self) -> Iterable[str]:
         return [f"role:{self.role_id}"]
@@ -31,7 +27,7 @@ class Acl(Resource):
     sdk_class: ClassVar[str] = "Acl"
     label: ClassVar[str] = "acl-{name}"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     path: str
     role_id: str
     user_id: str | None = None
@@ -64,15 +60,16 @@ class AclSubject(Resource):
     """A user or a group. Its permissions are either here, in `acls`, or in `rbac.acls`."""
 
     subject: ClassVar[str]
+    id_field: ClassVar[str]
 
-    name: str = Field(exclude=True)
+    name: LocalName
     comment: str | None = None
     acls: list[AclEntry] | None = None
 
     _acls_elsewhere: bool = PrivateAttr(default=False)
 
     def subject_id(self) -> str:
-        raise NotImplementedError
+        return str(getattr(self, self.id_field))
 
     def ignore_changes(self) -> list[str]:
         # The provider reads all permissions of the subject and would remove those of rbac.acls.
@@ -89,22 +86,16 @@ class Group(AclSubject):
     sdk_class: ClassVar[str] = "GroupLegacy"
     label: ClassVar[str] = "group-{name}"
     subject: ClassVar[str] = "group"
+    id_field: ClassVar[str] = "group_id"
 
     group_id: str | None = None
-
-    @model_validator(mode="after")
-    def _id_from_name(self) -> Group:
-        self.group_id = self.group_id or self.name
-        return self
-
-    def subject_id(self) -> str:
-        return self.group_id or self.name
 
 
 class User(AclSubject):
     sdk_class: ClassVar[str] = "UserLegacy"
     label: ClassVar[str] = "user-{name}"
     subject: ClassVar[str] = "user"
+    id_field: ClassVar[str] = "user_id"
 
     user_id: str | None = None
     email: str | None = None
@@ -117,14 +108,10 @@ class User(AclSubject):
     password: SecretStr | None = None
 
     @model_validator(mode="after")
-    def _id_from_name(self) -> User:
-        self.user_id = self.user_id or self.name
-        if "@" not in self.user_id:
-            raise ValueError(f"user_id пишется с областью: {self.user_id}@pve")
+    def _id_has_a_realm(self) -> User:
+        if "@" not in self.subject_id():
+            raise ValueError(f"user_id пишется с областью: {self.subject_id()}@pve")
         return self
-
-    def subject_id(self) -> str:
-        return self.user_id or self.name
 
     def requires(self) -> Iterable[str]:
         realm = self.subject_id().rpartition("@")[2]
@@ -135,18 +122,14 @@ class User(AclSubject):
 class UserToken(Resource):
     sdk_class: ClassVar[str] = "user.Token"
     label: ClassVar[str] = "user-token-{name}"
+    id_field: ClassVar[str] = "token_name"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     user_id: str
     token_name: str | None = None
     comment: str | None = None
     expiration_date: str | None = None
     privileges_separation: bool | None = None
-
-    @model_validator(mode="after")
-    def _token_from_name(self) -> UserToken:
-        self.token_name = self.token_name or self.name
-        return self
 
     def provides(self) -> Iterable[str]:
         return [f"token:{self.user_id}!{self.token_name}"]
@@ -156,15 +139,12 @@ class UserToken(Resource):
 
 
 class Realm(Resource):
-    name: str = Field(exclude=True)
+    id_field: ClassVar[str] = "realm"
+
+    name: LocalName
     realm: str | None = None
     comment: str | None = None
     default: bool | None = None
-
-    @model_validator(mode="after")
-    def _realm_from_name(self) -> Realm:
-        self.realm = self.realm or self.name
-        return self
 
     def provides(self) -> Iterable[str]:
         return [f"realm:{self.realm}"]
@@ -221,8 +201,9 @@ class OpenIdRealm(Realm):
 class RealmSync(Resource):
     sdk_class: ClassVar[str] = "realm.Sync"
     label: ClassVar[str] = "realm-sync-{name}"
+    id_field: ClassVar[str] = "realm"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     realm: str | None = None
     scope: str | None = None
     dry_run: bool | None = None
@@ -230,11 +211,6 @@ class RealmSync(Resource):
     full: bool | None = None
     purge: bool | None = None
     remove_vanished: str | None = None
-
-    @model_validator(mode="after")
-    def _realm_from_name(self) -> RealmSync:
-        self.realm = self.realm or self.name
-        return self
 
     def requires(self) -> Iterable[str]:
         return [f"realm:{self.realm}"]

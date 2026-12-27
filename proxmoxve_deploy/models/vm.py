@@ -9,7 +9,7 @@ from typing import ClassVar
 import yaml
 from pydantic import Field, SecretStr, field_serializer, model_validator
 
-from .base import Datastore, Keep, Resource, Spec, file_keys
+from .base import Datastore, Keep, Node, Resource, Spec, file_keys
 from .guest import Dns, Guest, IpConfig, Startup, UserAccount
 
 
@@ -384,7 +384,7 @@ class ClonedVm(Resource):
 
     name: str
     vmid: int | None = Field(default=None, serialization_alias="resource_id")
-    node: str = Field(serialization_alias="node_name")
+    node: Node
     clone: ClonedVmSource
     description: str | None = None
     tags: list[str] | None = None
