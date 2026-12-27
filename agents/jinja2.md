@@ -7,9 +7,10 @@
 `entrypoint.sh` inline heredoc:
 
 ```python
-sys.path.insert(0, '/')                  # /render_helpers.py → importable
+sys.path.insert(0, "/")  # /render_helpers.py → importable
 from render_helpers import JINJA2_GLOBALS
-jenv.globals.update(JINJA2_GLOBALS)      # all 45 names injected into Jinja2
+
+jenv.globals.update(JINJA2_GLOBALS)  # all 45 names injected into Jinja2
 ```
 
 Templates call them directly by name:
@@ -26,11 +27,11 @@ Every function ultimately calls:
 
 ```python
 def proxmox_get(endpoint, api_token, path, insecure=False, **params):
-    url = endpoint.rstrip('/') + '/api2/json' + path
+    url = endpoint.rstrip("/") + "/api2/json" + path
     # optional query params appended
-    req = urllib.request.Request(url, headers={'Authorization': f'PVEAPIToken={api_token}'})
+    req = urllib.request.Request(url, headers={"Authorization": f"PVEAPIToken={api_token}"})
     # ssl context: check_hostname=False + CERT_NONE when insecure=True
-    return json.loads(resp.read())['data']   # unwrapped — raw REST response
+    return json.loads(resp.read())["data"]  # unwrapped — raw REST response
 ```
 
 Return value is always the unwrapped `data` field from `{"data": ...}`.

@@ -8,12 +8,8 @@ import urllib.request
 def proxmox_get(endpoint, api_token, path, insecure=False, **params):
     url = endpoint.rstrip("/") + "/api2/json" + path
     if params:
-        url += "?" + urllib.parse.urlencode(
-            {k: v for k, v in params.items() if v is not None}
-        )
-    req = urllib.request.Request(
-        url, headers={"Authorization": f"PVEAPIToken={api_token}"}
-    )
+        url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+    req = urllib.request.Request(url, headers={"Authorization": f"PVEAPIToken={api_token}"})
     ctx = ssl.create_default_context()
     if insecure:
         ctx.check_hostname = False

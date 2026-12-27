@@ -1,16 +1,15 @@
 import pulumi
 import pulumi_proxmoxve as proxmox
-
 from models import (
-    RbacConfig,
-    RoleSpec,
-    GroupSpec,
-    UserSpec,
-    UserTokenSpec,
     AclSpec,
+    GroupSpec,
+    RbacConfig,
     RealmLdapSpec,
     RealmOpenIdSpec,
     RealmSyncSpec,
+    RoleSpec,
+    UserSpec,
+    UserTokenSpec,
 )
 
 

@@ -1,15 +1,14 @@
 import pulumi
 import pulumi_proxmoxve as proxmox
-
 from models import (
-    StorageNfsSpec,
     StorageCifsSpec,
+    StorageConfig,
+    StorageDirectorySpec,
     StorageLvmSpec,
     StorageLvmThinSpec,
-    StorageZfspoolSpec,
+    StorageNfsSpec,
     StoragePbsSpec,
-    StorageDirectorySpec,
-    StorageConfig,
+    StorageZfspoolSpec,
 )
 
 

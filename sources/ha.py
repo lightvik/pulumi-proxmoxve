@@ -1,6 +1,5 @@
 import pulumi
 import pulumi_proxmoxve as proxmox
-
 from models import HaGroupSpec, HaRuleSpec, VMSpec
 
 
@@ -17,8 +16,7 @@ def build_ha_group(
         args["no_failback"] = spec.no_failback
     if spec.nodes:
         args["nodes"] = [
-            proxmox.HagroupLegacyNodeArgs(node=n.node, priority=n.priority)
-            for n in spec.nodes
+            proxmox.HagroupLegacyNodeArgs(node=n.node, priority=n.priority) for n in spec.nodes
         ]
     return proxmox.HagroupLegacy(
         f"ha-group-{spec.name}",

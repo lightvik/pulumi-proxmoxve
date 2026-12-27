@@ -41,7 +41,8 @@ class XSpec(BaseModel):
     required_field: str
     optional_field: Optional[str] = None
 
-class XConfig(BaseModel):         # only needed if multiple sub-types
+
+class XConfig(BaseModel):  # only needed if multiple sub-types
     items: list[XSpec] = []
 ```
 
@@ -50,9 +51,9 @@ Add to `Inventory`:
 ```python
 class Inventory(BaseModel):
     ...
-    x_things: list[XSpec] = []           # for simple lists
+    x_things: list[XSpec] = []  # for simple lists
     # OR
-    x_config: Optional[XConfig] = None   # for grouped optional sections
+    x_config: Optional[XConfig] = None  # for grouped optional sections
 ```
 
 ### Step 2 — Builder module (`sources/x.py`)
@@ -61,6 +62,7 @@ class Inventory(BaseModel):
 import pulumi
 import pulumi_proxmoxve as proxmox
 from models import XSpec
+
 
 def build_x(spec: XSpec, provider: proxmox.Provider) -> proxmox.XResource:
     return proxmox.XResource(
