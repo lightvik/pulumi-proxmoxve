@@ -4,18 +4,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from typing import Annotated, ClassVar
+from typing import ClassVar
 
 from pydantic import Field
 
-from .base import Node, Resource, Spec, removed
+from .base import Node, Resource, Spec
 
 ALLOW_RULES = "firewall:rules"
 """Everything the cluster firewall needs before it is switched on, or it may cut off access."""
-
-ClusterOnly = Annotated[
-    None, removed("группы безопасности общие для кластера: уберите привязку к узлу или машине")
-]
 
 
 class LogRatelimit(Spec):
@@ -180,9 +176,6 @@ class SecurityGroup(Resource):
     name: str
     comment: str | None = None
     rules: list[Rule] | None = None
-    node_name: ClusterOnly = None
-    vm_id: ClusterOnly = None
-    container_id: ClusterOnly = None
 
     def provides(self) -> Iterable[str]:
         return [ALLOW_RULES, f"security-group:{self.name}"]

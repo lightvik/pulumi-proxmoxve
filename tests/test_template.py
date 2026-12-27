@@ -74,7 +74,7 @@ def test_api_functions(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
     monkeypatch.setattr(urllib.request, "urlopen", answer)
     text = """{% set url, token = 'https://pve:8006/', 'root@pam!t=secret' %}
-{{ get_vms_legacy(url, token, 'pve1', True)[0].name }}
+{{ get_vms(url, token, 'pve1', True)[0].name }}
 {{ get_file(url, token, 'pve1', datastore_id='local', file_id='iso/a.iso')[0].name }}
 {{ sdn.fabric.node.get_ospf(url, token, 'f', 'n')[0].name }}
 {{ sdn.get_subnet(url, token, 'net', '10.0.0.0/24').name }}

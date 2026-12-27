@@ -6,7 +6,7 @@
    "roleId": "DatastoreUser",
    "tokenId": "alice@pve!ci-token"
   },
-  "type": "proxmoxve:index/aclLegacy:AclLegacy"
+  "type": "proxmoxve:index/acl:Acl"
  },
  "acl-ops-root": {
   "ignore_changes": [],
@@ -16,7 +16,7 @@
    "propagate": true,
    "roleId": "Administrator"
   },
-  "type": "proxmoxve:index/aclLegacy:AclLegacy"
+  "type": "proxmoxve:index/acl:Acl"
  },
  "acme-account-letsencrypt": {
   "ignore_changes": [],
@@ -59,8 +59,10 @@
   "inputs": {
    "api": "dns",
    "data": {
-    "CF_DNS_API_TOKEN": "env-CF_TOKEN",
-    "CF_ZONE_API_TOKEN": "..."
+    "$secret": {
+     "CF_DNS_API_TOKEN": "env-CF_TOKEN",
+     "CF_ZONE_API_TOKEN": "..."
+    }
    },
    "digest": "text",
    "disable": false,
@@ -74,9 +76,11 @@
   "inputs": {
    "api": "dns",
    "data": {
-    "AWS_ACCESS_KEY_ID": "env-AWS_KEY_ID",
-    "AWS_REGION": "eu-central-1",
-    "AWS_SECRET_ACCESS_KEY": "env-AWS_SECRET"
+    "$secret": {
+     "AWS_ACCESS_KEY_ID": "env-AWS_KEY_ID",
+     "AWS_REGION": "eu-central-1",
+     "AWS_SECRET_ACCESS_KEY": "env-AWS_SECRET"
+    }
    },
    "plugin": "route53"
   },
@@ -98,16 +102,17 @@
    },
    "deleteUnreferencedDisksOnDestroy": false,
    "description": "Managed by Pulumi",
+   "name": "app01",
    "nodeName": "pve",
    "purgeOnDestroy": false,
    "started": true,
    "stopOnDestroy": true,
    "tags": [
-    "pulumi",
-    "app"
+    "app",
+    "pulumi"
    ]
   },
-  "type": "proxmoxve:cloned/vmLegacy:VmLegacy"
+  "type": "proxmoxve:cloned/vm:Vm"
  },
  "apt-repository-ceph-no-subscription": {
   "ignore_changes": [],
@@ -232,7 +237,7 @@
    "console": "html5",
    "crsHa": "static",
    "crsHaRebalanceOnStart": false,
-   "description": "My Proxmox Cluster",
+   "description": "My Proxmox Cluster\n",
    "emailFrom": "admin@example.com",
    "haShutdownPolicy": "conditional",
    "httpProxy": "http://proxy.example.com:3128",
@@ -248,11 +253,8 @@
    },
    "notify": {
     "haFencingMode": "always",
-    "haFencingTarget": "",
     "packageUpdates": "auto",
-    "packageUpdatesTarget": "",
-    "replication": "always",
-    "replicationTarget": ""
+    "replication": "always"
    }
   },
   "type": "proxmoxve:cluster/options:Options"
@@ -289,8 +291,8 @@
   "ignore_changes": [
    "ipv4Addresses",
    "ipv6Addresses",
-   "macAddresses",
-   "networkInterfaceNames"
+   "networkInterfaceNames",
+   "macAddresses"
   ],
   "inputs": {
    "acpi": true,
@@ -357,7 +359,6 @@
      "importFrom": "local:import/disk.qcow2",
      "interface": "scsi0",
      "iothread": false,
-     "pathInDatastore": "",
      "replicate": true,
      "serial": "deadbeef",
      "size": 50,
@@ -388,48 +389,49 @@
      "mapping": "gpu-nvidia",
      "mdev": "nvidia-222",
      "pcie": true,
-     "romFile": "",
      "rombar": true,
      "xvga": false
     }
    ],
    "hotplug": "network,disk,usb",
    "initialization": {
-    "datastoreId": "local-lvm",
-    "dns": {
-     "domain": "example.lan",
-     "servers": [
-      "1.1.1.1",
-      "8.8.8.8"
-     ]
-    },
-    "fileFormat": "raw",
-    "interface": "ide2",
-    "ipConfigs": [
-     {
-      "ipv4": {
-       "address": "10.0.0.10/24",
-       "gateway": "10.0.0.1"
-      },
-      "ipv6": {
-       "address": "fd00::10/64",
-       "gateway": "fd00::1"
+    "$secret": {
+     "datastoreId": "local-lvm",
+     "dns": {
+      "domain": "example.lan",
+      "servers": [
+       "1.1.1.1",
+       "8.8.8.8"
+      ]
+     },
+     "fileFormat": "raw",
+     "interface": "ide2",
+     "ipConfigs": [
+      {
+       "ipv4": {
+        "address": "10.0.0.10/24",
+        "gateway": "10.0.0.1"
+       },
+       "ipv6": {
+        "address": "fd00::10/64",
+        "gateway": "fd00::1"
+       }
       }
-     }
-    ],
-    "metaDataFileId": "local:snippets/meta.yaml",
-    "networkDataFileId": "local:snippets/network.yaml",
-    "type": "nocloud",
-    "upgrade": true,
-    "userAccount": {
-     "keys": [
-      "text"
      ],
-     "password": "text",
-     "username": "text"
-    },
-    "userDataFileId": "local:snippets/cloud-init.yaml",
-    "vendorDataFileId": "local:snippets/vendor.yaml"
+     "metaDataFileId": "local:snippets/meta.yaml",
+     "networkDataFileId": "local:snippets/network.yaml",
+     "type": "nocloud",
+     "upgrade": true,
+     "userAccount": {
+      "keys": [
+       "text"
+      ],
+      "password": "text",
+      "username": "text"
+     },
+     "userDataFileId": "local:snippets/cloud-init.yaml",
+     "vendorDataFileId": "local:snippets/vendor.yaml"
+    }
    },
    "keyboardLayout": "en-us",
    "machine": "q35",
@@ -506,8 +508,8 @@
    "stopOnDestroy": true,
    "tabletDevice": true,
    "tags": [
-    "pulumi",
-    "env:prod"
+    "env:prod",
+    "pulumi"
    ],
    "template": false,
    "timeoutClone": 1800,
@@ -709,7 +711,7 @@
    "resourceId": "vm:100",
    "state": "started"
   },
-  "type": "proxmoxve:index/haresourceLegacy:HaresourceLegacy"
+  "type": "proxmoxve:index/haresource:Haresource"
  },
  "ha-rule-fence-rule-1": {
   "ignore_changes": [],
@@ -729,7 +731,7 @@
    "strict": false,
    "type": "node-affinity"
   },
-  "type": "proxmoxve:index/haruleLegacy:HaruleLegacy"
+  "type": "proxmoxve:index/harule:Harule"
  },
  "hosts-pve": {
   "ignore_changes": [],
@@ -804,13 +806,13 @@
  },
  "keep": {
   "ignore_changes": [
+   "started",
+   "onBoot",
+   "startup",
    "ipv4Addresses",
    "ipv6Addresses",
-   "macAddresses",
    "networkInterfaceNames",
-   "onBoot",
-   "started",
-   "startup"
+   "macAddresses"
   ],
   "inputs": {
    "agent": {
@@ -857,14 +859,15 @@
    "clone": {
     "sourceVmId": 9000
    },
+   "name": "keep-clone",
    "nodeName": "pve"
   },
-  "type": "proxmoxve:cloned/vmLegacy:VmLegacy"
+  "type": "proxmoxve:cloned/vm:Vm"
  },
  "keep-ct": {
   "ignore_changes": [
-   "startOnBoot",
    "started",
+   "startOnBoot",
    "startup"
   ],
   "inputs": {
@@ -915,7 +918,6 @@
    "disable": false,
    "graphitePath": "text",
    "graphiteProto": "text",
-   "influxApiPathPrefix": "",
    "influxBucket": "proxmox",
    "influxDbProto": "https",
    "influxMaxBodySize": 25000000,
@@ -948,8 +950,8 @@
    "disks[0].speed",
    "ipv4Addresses",
    "ipv6Addresses",
-   "macAddresses",
-   "networkInterfaceNames"
+   "networkInterfaceNames",
+   "macAddresses"
   ],
   "inputs": {
    "agent": {
@@ -1092,7 +1094,9 @@
    },
    "endpoint": "env-PROXMOX_ENDPOINT",
    "insecure": "true",
-   "ssh": "{\"agent\": true, \"password\": \"env-PROXMOX_SSH_PASSWORD\", \"privateKey\": \"env-PROXMOX_SSH_PRIVATE_KEY\", \"username\": \"root\"}"
+   "ssh": {
+    "$secret": "{\"agent\": true, \"password\": \"env-PROXMOX_SSH_PASSWORD\", \"privateKey\": \"env-PROXMOX_SSH_PRIVATE_KEY\", \"username\": \"root\"}"
+   }
   },
   "type": "pulumi:providers:proxmoxve"
  },
@@ -1190,8 +1194,8 @@
    "started": true,
    "startup": {},
    "tags": [
-    "pulumi",
-    "lxc"
+    "lxc",
+    "pulumi"
    ],
    "template": true,
    "timeoutClone": 1,
@@ -1299,7 +1303,7 @@
   },
   "type": "proxmoxve:index/roleLegacy:RoleLegacy"
  },
- "sdn-applier": {
+ "sdn-applier-bb838686": {
   "ignore_changes": [],
   "inputs": {
    "onCreate": true,
@@ -1363,6 +1367,14 @@
    "resourceId": "ospf1"
   },
   "type": "proxmoxve:sdn/fabric/ospf:Ospf"
+ },
+ "sdn-finalizer-bb838686": {
+  "ignore_changes": [],
+  "inputs": {
+   "onCreate": false,
+   "onDestroy": true
+  },
+  "type": "proxmoxve:sdn/applier:Applier"
  },
  "sdn-subnet-10.100.0.0-24": {
   "ignore_changes": [],
@@ -1558,8 +1570,8 @@
   "ignore_changes": [
    "ipv4Addresses",
    "ipv6Addresses",
-   "macAddresses",
-   "networkInterfaceNames"
+   "networkInterfaceNames",
+   "macAddresses"
   ],
   "inputs": {
    "agent": {
@@ -1745,8 +1757,8 @@
   "ignore_changes": [
    "ipv4Addresses",
    "ipv6Addresses",
-   "macAddresses",
-   "networkInterfaceNames"
+   "networkInterfaceNames",
+   "macAddresses"
   ],
   "inputs": {
    "agent": {

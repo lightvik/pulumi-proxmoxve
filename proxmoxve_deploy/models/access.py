@@ -29,7 +29,6 @@ class Role(Resource):
 
 class Acl(Resource):
     sdk_class: ClassVar[str] = "Acl"
-    formerly: ClassVar[str] = "proxmoxve:index/aclLegacy:AclLegacy"
     label: ClassVar[str] = "acl-{name}"
 
     name: str = Field(exclude=True)

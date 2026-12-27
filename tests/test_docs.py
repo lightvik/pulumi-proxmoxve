@@ -105,7 +105,6 @@ def test_reference_mentions_every_field(tmp_path: Path, monkeypatch: pytest.Monk
         _declared(model, name)
         for model, schema in models.items()
         for name, field in schema.get("properties", {}).items()
-        if field.get("type") != "null"  # removed fields accept nothing
     }
     # Alternatives that exclude each other, and obsolete fields, are shown in comments.
     commented = set(re.findall(r"^\s*# (\w+): ", REFERENCE.read_text("utf-8"), re.MULTILINE))
@@ -124,4 +123,4 @@ def test_every_template_function_is_described() -> None:
 
     functions = {full for name, item in TEMPLATE_FUNCTIONS.items() for full in names(name, item)}
     described = set(re.findall(r"`([\w.]+)[`(]", text))
-    assert {name for name in functions - described if not name.endswith("_legacy")} == set()
+    assert functions - described == set()

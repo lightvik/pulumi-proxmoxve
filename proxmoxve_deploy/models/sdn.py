@@ -14,12 +14,7 @@ from typing import Annotated, ClassVar, Literal
 
 from pydantic import Field, PrivateAttr, model_validator
 
-from .base import NoLegacy, Resource, Spec, removed
-
-NoComment = Annotated[None, removed("в Proxmox VE у этого объекта нет комментария: уберите строку")]
-VnetComment = Annotated[
-    None, removed("в Proxmox VE у vnet нет comment, для подписи есть поле alias")
-]
+from .base import Resource, Spec
 
 FINALIZER = "sdn:finalizer"
 OBJECTS = "sdn:objects"
@@ -37,7 +32,6 @@ class Zone(SdnObject):
     label: ClassVar[str] = "sdn-zone-{name}"
 
     name: str = Field(serialization_alias="resource_id")
-    comment: NoComment = None
     nodes: list[str] | None = None
     mtu: int | None = None
     dns: str | None = None
@@ -110,7 +104,6 @@ class Vnet(SdnObject):
     name: str = Field(serialization_alias="resource_id")
     zone: str
     alias: str | None = None
-    comment: VnetComment = None
     tag: int | None = None
     vlan_aware: bool | None = None
     isolate_ports: bool | None = None
@@ -148,7 +141,6 @@ class Subnet(SdnObject):
 
 class OpenfabricFabric(SdnObject):
     sdk_class: ClassVar[str] = "sdn.fabric.Openfabric"
-    formerly: ClassVar[str] = "proxmoxve:sdn/fabric/openfabricLegacy:OpenfabricLegacy"
     label: ClassVar[str] = "sdn-fabric-openfabric-{name}"
 
     name: str = Field(serialization_alias="resource_id")
@@ -156,7 +148,6 @@ class OpenfabricFabric(SdnObject):
     ip6_prefix: str | None = None
     csnp_interval: int | None = None
     hello_interval: int | None = None
-    legacy: NoLegacy = None
 
     def provides(self) -> Iterable[str]:
         return [OBJECTS, f"fabric:{self.name}"]
@@ -164,13 +155,11 @@ class OpenfabricFabric(SdnObject):
 
 class OspfFabric(SdnObject):
     sdk_class: ClassVar[str] = "sdn.fabric.Ospf"
-    formerly: ClassVar[str] = "proxmoxve:sdn/fabric/ospfLegacy:OspfLegacy"
     label: ClassVar[str] = "sdn-fabric-ospf-{name}"
 
     name: str = Field(serialization_alias="resource_id")
     area: str
     ip_prefix: str
-    legacy: NoLegacy = None
 
     def provides(self) -> Iterable[str]:
         return [OBJECTS, f"fabric:{self.name}"]
@@ -180,7 +169,6 @@ class FabricNode(SdnObject):
     fabric_id: str
     node_id: str
     interface_names: list[str]
-    legacy: NoLegacy = None
 
     def requires(self) -> Iterable[str | None]:
         return [FINALIZER, f"fabric:{self.fabric_id}"]
@@ -188,7 +176,6 @@ class FabricNode(SdnObject):
 
 class OpenfabricNode(FabricNode):
     sdk_class: ClassVar[str] = "sdn.fabric.node.Openfabric"
-    formerly: ClassVar[str] = "proxmoxve:sdn/fabric/node/openfabricLegacy:OpenfabricLegacy"
     label: ClassVar[str] = "sdn-fabric-node-openfabric-{fabric_id}-{node_id}"
 
     ip: str | None = None
@@ -197,7 +184,6 @@ class OpenfabricNode(FabricNode):
 
 class OspfNode(FabricNode):
     sdk_class: ClassVar[str] = "sdn.fabric.node.Ospf"
-    formerly: ClassVar[str] = "proxmoxve:sdn/fabric/node/ospfLegacy:OspfLegacy"
     label: ClassVar[str] = "sdn-fabric-node-ospf-{fabric_id}-{node_id}"
 
     ip: str
@@ -209,7 +195,6 @@ class Applier(Resource):
 
     on_create: bool | None = None
     on_destroy: bool | None = None
-    legacy: NoLegacy = None
 
     _vnets: list[str] = PrivateAttr(default=[])
     _digest: str = PrivateAttr(default="")

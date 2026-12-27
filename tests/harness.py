@@ -30,7 +30,6 @@ class Registered:
     inputs: dict[str, Any]
     ignore_changes: list[str]
     depends_on: list[str]
-    aliases: list[str]
     protect: bool
     delete_before_replace: bool
 
@@ -87,7 +86,6 @@ def run_program(inventory: Path, monkeypatch: Any) -> dict[str, Registered]:
             inputs=_plain(rpc.deserialize_properties(request.object)),
             ignore_changes=list(request.ignoreChanges),
             depends_on=sorted(urn.split("::")[-1] for urn in request.dependencies),
-            aliases=[alias.spec.type or alias.urn for alias in request.aliases],
             protect=request.protect,
             delete_before_replace=request.deleteBeforeReplace,
         )

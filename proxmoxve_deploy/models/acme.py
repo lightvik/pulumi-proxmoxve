@@ -7,7 +7,7 @@ from typing import ClassVar
 
 from pydantic import Field, SecretStr, model_validator
 
-from .base import NoLegacy, Resource, Spec
+from .base import Resource, Spec
 
 
 class DnsPlugin(Resource):
@@ -54,7 +54,6 @@ class CertificateDomain(Spec):
 
 class AcmeCertificate(Resource):
     sdk_class: ClassVar[str] = "acme.Certificate"
-    formerly: ClassVar[str] = "proxmoxve:acme/certificateLegacy:CertificateLegacy"
     label: ClassVar[str] = "acme-cert-{name}"
 
     name: str = Field(exclude=True)
@@ -62,7 +61,6 @@ class AcmeCertificate(Resource):
     account: str
     domains: list[CertificateDomain]
     force: bool | None = None
-    legacy: NoLegacy = None
 
     def requires(self) -> Iterable[str]:
         plugins = (f"acme-plugin:{domain.plugin}" for domain in self.domains)

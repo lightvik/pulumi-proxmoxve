@@ -64,18 +64,6 @@ def test_password_that_looks_like_a_number(tmp_path: Path) -> None:
     assert "987" not in message
 
 
-@pytest.mark.parametrize(
-    ("text", "hint"),
-    [
-        ("ha_groups: [{name: g}]", "ha_groups: в Proxmox VE 9 нет групп HA"),
-        ("sdn: {applier: {legacy: false}}", "sdn.applier.legacy: поле удалено"),
-        ("sdn: {vnets: [{name: v, zone: z, comment: c}]}", "для подписи есть поле alias"),
-    ],
-)
-def test_removed_fields_explain_what_to_do(tmp_path: Path, text: str, hint: str) -> None:
-    assert hint in problems(tmp_path, text)
-
-
 def test_repeated_key(tmp_path: Path) -> None:
     message = problems(tmp_path, "pools: [{id: a}]\npools: [{id: b}]\n")
     assert "строка 3, столбец 1: ключ 'pools' указан дважды" in message
