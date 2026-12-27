@@ -70,6 +70,9 @@ class Resource(Spec):
     id_field: ClassVar[str | None] = None
     """Field with the ID in Proxmox that equals `name` unless given."""
 
+    depends_on: list[str] | None = Field(default=None, exclude=True)
+    """Pulumi names of more resources to wait for, when no other field tells about them."""
+
     @model_validator(mode="after")
     def _id_from_name(self) -> Self:
         if self.id_field and not getattr(self, self.id_field):

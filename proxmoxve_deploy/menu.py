@@ -12,6 +12,7 @@ _ACTIONS = [
     questionary.Choice("Deploy          (refresh → preview → up)", commands.deploy),
     questionary.Choice("Preview         (что изменится)", commands.preview),
     questionary.Choice("Render          (собрать и проверить inventory.yaml)", commands.render),
+    questionary.Choice("Resources       (что есть в стеке)", commands.resources),
     questionary.Choice("Refresh         (обновить состояние из Proxmox)", commands.refresh),
     questionary.Choice("Destroy         (весь стек)", commands.destroy),
     questionary.Choice("Destroy target  (выбранные ресурсы)", commands.choose_and_destroy),

@@ -53,6 +53,6 @@ ruff format . && ruff check . && mypy && pytest
 
 ## Updating versions and releasing
 
-Versions live in `requirements.txt`; the Dockerfile takes the CLI and the provider plugin from there. After an update run the tests: `test_contract.py` lists new, removed and renamed SDK arguments.
+Versions live in `requirements.txt`; the Dockerfile takes the CLI and the provider plugin from there. Their checksums are in the Dockerfile and change with the versions: the build fails on a mismatch. Take the `linux-x64` line of `https://get.pulumi.com/releases/sdk/pulumi-<version>-checksums.txt` and the `linux-amd64` line of `pulumi-proxmoxve_<version>_checksums.txt` in the provider release. After an update run the tests: `test_contract.py` lists new, removed and renamed SDK arguments.
 
 A release is a tag `<pulumi>-<pulumi-proxmoxve>-v<tool>` on `master`, the last part being `__version__` from `proxmoxve_deploy/__init__.py`. The workflow checks that they match, builds the image and pushes it under this tag and `latest`.

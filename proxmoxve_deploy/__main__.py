@@ -30,9 +30,16 @@ def _parser() -> argparse.ArgumentParser:
     actions.add_parser("render", help="собрать inventory.yaml из шаблона и проверить")
     actions.add_parser("preview", help="показать, что изменится")
     deploy = actions.add_parser("deploy", help="обновить состояние, показать изменения, применить")
-    actions.add_parser("refresh", help="обновить состояние из Proxmox")
+    refresh = actions.add_parser("refresh", help="обновить состояние из Proxmox")
+    refresh.add_argument(
+        "--forget", action="store_true", help="забыть о создании, которое оборвал прошлый запуск"
+    )
+    actions.add_parser("resources", help="показать ресурсы стека и какие из них защищены")
     destroy = actions.add_parser("destroy", help="удалить весь стек или указанные ресурсы")
-    destroy.add_argument("names", nargs="*", metavar="имя", help="имя ресурса из preview")
+    destroy.add_argument("names", nargs="*", metavar="имя", help="имя ресурса из resources")
+    destroy.add_argument(
+        "--confirm", metavar="код", help="удалить весь стек; код покажет destroy --yes"
+    )
     for action in (deploy, destroy):
         action.add_argument("--yes", "-y", action="store_true", help="не спрашивать подтверждение")
     actions.add_parser("cancel", help="снять блокировку после прерванного запуска")
@@ -65,6 +72,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         commands.console.print("\n[yellow]Прервано.[/yellow]")
         return 130
+    finally:
+        commands.return_files()
     return 0
 
 

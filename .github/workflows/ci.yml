@@ -52,4 +52,8 @@ jobs:
           run() { docker run --rm --env-file examples/minimal/.env -v "$PWD/examples/minimal:/workspace" pulumi-proxmoxve "$@"; }
           run --version
           run render
+          if run preview; then echo "A new stack was created without a passphrase"; exit 1; fi
+          sed -i 's/^PULUMI_CONFIG_PASSPHRASE=.*/PULUMI_CONFIG_PASSPHRASE=ci/' examples/minimal/.env
           run preview
+          run resources
+          test -z "$(find examples/minimal ! -user "$(id -u)")"
