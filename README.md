@@ -5,211 +5,93 @@
   </picture>
 </div>
 
-## Описание
-
-Инструмент для управления инфраструктурой Proxmox VE через Pulumi (Python).
-
-Конфигурация описывается в одном YAML-файле (`inventory.yaml.j2`), который поддерживает Jinja2-шаблонизацию — включая динамические запросы к Proxmox REST API прямо во время рендеринга. Весь процесс деплоя — интерактивный TUI-скрипт внутри Docker-контейнера.
-
-## Что можно задеплоить
-
-- **VM** — виртуальные машины (QEMU/KVM) с полным набором параметров
-- **LXC** — контейнеры
-- **Storage** — NFS, CIFS, LVM, LVM-thin, ZFS, PBS, Directory
-- **Network** — Linux-бриджи и VLAN-интерфейсы на нодах
-- **SDN** — зоны, vnets, подсети, fabrics (OpenFabric/OSPF)
-- **Firewall** — правила, security groups, aliases, ipsets на уровне кластера/ноды/VM
-- **RBAC** — роли, группы, пользователи, токены, ACL, LDAP/OpenID-реалмы
-- **ACME** — DNS-плагины, аккаунты, сертификаты
-- **HA** — группы, ресурсы, fencing-правила
-- **Backup** — задания резервного копирования
-- **Replication** — задания репликации
-- **Downloads** — ISO и шаблоны контейнеров
-- **Node config** — DNS, /etc/hosts, timezone
-- **Cluster misc** — параметры кластера, HW mappings, metrics
-
-## Как это работает
-
-При старте контейнера `entrypoint.py`:
-
-1. Рендерит `inventory.yaml.j2` → `inventory.yaml` (Jinja2 + Proxmox REST API)
-2. Инициализирует Pulumi-стек (создаёт при первом запуске)
-3. Показывает интерактивное меню действий:
-
-```text
-  Deploy        (preview → up)
-  Preview only
-  Refresh       (sync state с Proxmox)
-  Destroy       (весь стек)
-  Destroy target (выбрать ресурсы)
-  Exit
-```
-
-**Destroy target** — показывает checkbox-список всех ресурсов стека, позволяет выбрать конкретные и удалить только их через `pulumi destroy --target`.
-
-Все ресурсы управляются одним Pulumi-стеком (`sources/project/`).
-
-## Структура проекта
-
-```text
-pulumi-proxmoxve/
-  Dockerfile
-  entrypoint.py            # TUI-оркестратор (меню: deploy / preview / refresh / destroy)
-  render_helpers.py        # Jinja2-функции для запросов к Proxmox API
-  inventory.yaml.j2        # ваш шаблон конфигурации (gitignore)
-  inventory.yaml           # генерируется при запуске (gitignore)
-  pulumi-state/            # Pulumi state backend (gitignore)
-  sources/
-    models.py              # Pydantic-модели всех параметров
-    loader.py              # загрузка и валидация inventory.yaml
-    vm.py                  # билдер VM
-    lxc.py                 # билдер LXC
-    storage.py             # билдер storage backends
-    network.py             # билдер bridges и VLANs
-    firewall.py            # билдер firewall
-    rbac.py                # билдер RBAC
-    acme.py                # билдер ACME
-    ha.py                  # билдер HA
-    backup.py              # билдер backup jobs
-    replication.py         # билдер replication
-    sdn.py                 # билдер SDN
-    cluster_misc.py        # билдер cluster options, HW, metrics
-    node_config.py         # билдер DNS / hosts / timezone
-    pool.py                # билдер pools
-    download.py            # билдер file downloads
-    project/
-      Pulumi.yaml
-      __main__.py          # точка входа Pulumi
-  docs/
-    inventory.yaml.j2      # полный справочник всех параметров с примерами
-    jinja_functions.md     # справочник Jinja2-функций для Proxmox API
-  agents/
-    architecture.md        # описание runtime pipeline
-    inventory.md           # справочник модели Inventory
-    builders.md            # паттерн добавления нового типа ресурса
-    jinja2.md              # справочник render_helpers
-```
-
-## Предварительные требования
-
-- Docker
-- Proxmox VE с API-токеном
-
-Создать API-токен в Proxmox: `Datacenter → Permissions → API Tokens`.  
-Формат: `user@realm!token-id=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`
+Описывает кластер Proxmox VE одним файлом и приводит его к этому описанию: создаёт, меняет и удаляет машины, контейнеры, сети, хранилища, права и остальное. Внутри — [Pulumi](https://www.pulumi.com/) и провайдер [pulumi-proxmoxve](https://github.com/muhlba91/pulumi-proxmoxve), но знать их не нужно: всё запускается из одного Docker-образа. Проверено на Proxmox VE 9.3.
 
 ## Быстрый старт
 
-### 1. Создать конфигурацию
-
-Скопировать справочник как основу:
+Нужны Docker и токен API. Токен создаётся на узле Proxmox, секрет показывается один раз:
 
 ```bash
-cp docs/inventory.yaml.j2 inventory.yaml.j2
+pveum user token add root@pam pulumi --privsep 0
 ```
 
-Минимальный пример `inventory.yaml.j2`:
-
-```yaml
-provider:
-  endpoint: {{ env.PROXMOX_ENDPOINT }}
-  insecure: true
-  api_token: {{ env.PROXMOX_TOKEN }}
-
-vms:
-  - name: myvm
-    vmid: 101
-    node: pve
-    networks:
-      - bridge: vmbr0
-    disks:
-      - size: 20
-        datastore: local-lvm
-```
-
-Полный справочник всех параметров: [`docs/inventory.yaml.j2`](docs/inventory.yaml.j2)
-
-### 2. Создать файл переменных окружения
+Возьмите за основу пример с одной машиной:
 
 ```bash
-cp .env.example .env
+mkdir my-cluster && cd my-cluster
+curl -fsSLO https://raw.githubusercontent.com/lightvik/pulumi-proxmoxve/master/examples/minimal/inventory.yaml.j2
+curl -fsSL -o .env https://raw.githubusercontent.com/lightvik/pulumi-proxmoxve/master/examples/minimal/.env.example
 ```
 
-`.env`:
-
-```dotenv
-PROXMOX_ENDPOINT=https://<proxmox-ip>:8006
-PROXMOX_TOKEN=root@pam!pulumi=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-```
-
-> `.env` содержит секреты — добавьте его в `.gitignore`.
-
-### 3. Запустить
+Впишите в `.env` адрес, токен и пароли (без кавычек), в `inventory.yaml.j2` — узел, хранилища и `vmid`. Затем:
 
 ```bash
-docker run \
-  --interactive \
-  --tty \
-  --rm \
-  --network host \
-  --volume "$(pwd):/workspace" \
-  --env-file .env \
-  ghcr.io/lightvik/pulumi-proxmoxve:latest
+docker run -it --rm -v "$PWD:/workspace" --env-file .env ghcr.io/lightvik/pulumi-proxmoxve
 ```
 
-После старта откроется интерактивное меню — выберите действие стрелками, подтвердите Enter.
+Откроется меню. **Preview** покажет, что изменится, **Deploy** — покажет, спросит и применит.
 
-## Передача дополнительных файлов
+> [!IMPORTANT]
+> Задайте `PULUMI_CONFIG_PASSPHRASE` в `.env` до первого запуска. Этой фразой шифруются пароли в `pulumi-state/`. С пустой фразой прочитать их может любой, у кого есть каталог, а без фразы, с которой состояние создано, оно не откроется.
 
-Если `inventory.yaml.j2` импортирует qcow2-образы или другие файлы:
+## Что можно описать
 
-```bash
-docker run \
-  --interactive \
-  --tty \
-  --rm \
-  --network host \
-  --volume "$(pwd):/workspace" \
-  --volume "/path/to/images:/workspace/images:ro" \
-  --env-file .env \
-  ghcr.io/lightvik/pulumi-proxmoxve:latest
-```
-
-## Переменные окружения
-
-| Переменная | Описание |
+| Раздел | Содержимое |
 | --- | --- |
-| `PROXMOX_ENDPOINT` | URL Proxmox API, например `https://10.0.0.1:8006` |
-| `PROXMOX_TOKEN` | API-токен в формате `user@realm!id=secret` |
-| Любые другие | Доступны в шаблоне через `{{ env.VAR }}` |
+| `vms`, `cloned_vms`, `containers` | Машины, лёгкие клоны, контейнеры LXC |
+| `storages`, `downloads`, `uploads` | NFS, CIFS, LVM, LVM-thin, ZFS, PBS, каталоги; образы и другие файлы |
+| `network_bridges`, `network_vlans`, `sdn` | Мосты и VLAN узлов; зоны, vnet, подсети, фабрики |
+| `node_dns`, `node_hosts`, `node_time` | Настройки узлов |
+| `firewall` | Правила кластера, узлов и машин, алиасы, наборы адресов, группы безопасности |
+| `rbac` | Роли, группы, пользователи, токены, права, LDAP и OpenID |
+| `pools`, `ha_rules`, `backups`, `replications` | Пулы, правила HA, резервное копирование, репликация |
+| `acme` | Сертификаты узлов |
+| `cluster_misc` | Настройки кластера, проброс устройств, метрики, OCI-образы, репозитории APT |
 
-## Jinja2 в inventory.yaml.j2
+Все поля с пояснениями — в [справочнике](docs/inventory.yaml.j2), функции шаблона, в том числе запросы к Proxmox, — в [описании](docs/jinja_functions.md). Если шаблон не нужен, вместо `inventory.yaml.j2` можно положить готовый `inventory.yaml`.
 
-Шаблон рендерится при каждом старте контейнера. Доступны:
+Порядок создания инструмент определяет сам: машина ждёт свой образ, хранилище, мост, пул и шаблон, если они описаны рядом. Всё, что в инвентаре не описано, он считает уже существующим и не трогает.
 
-```yaml
-# Переменная из окружения
-api_token: {{ env.PROXMOX_TOKEN }}
+## Команды
 
-# С fallback
-node: {{ env.get('PROXMOX_NODE', 'pve') }}
+Без команды открывается меню, с командой инструмент выполняет её и завершается — так его запускают из скриптов и CI:
 
-# Импорт данных из другого файла (путь относительно inventory.yaml.j2)
-{% set secrets = load_yaml('secrets.yaml') %}
-api_token: {{ secrets.api_token }}
-
-# Запрос к Proxmox API (все функции доступны без импорта)
-{% set nodes = get_nodes_legacy(env.PROXMOX_ENDPOINT, env.PROXMOX_TOKEN) %}
-
-# Условный блок
-{% if env.get('ENABLE_SDN') == 'true' %}
-sdn:
-  ...
-{% endif %}
+```bash
+docker run --rm -v "$PWD:/workspace" --env-file .env ghcr.io/lightvik/pulumi-proxmoxve deploy --yes
 ```
 
-Справочник всех доступных функций: [`docs/jinja_functions.md`](docs/jinja_functions.md)
+| Команда | Действие |
+| --- | --- |
+| `render` | Собрать `inventory.yaml` из шаблона и проверить |
+| `preview` | Показать, что изменится |
+| `deploy [--yes]` | Обновить состояние, показать изменения, спросить и применить |
+| `refresh` | Обновить состояние из Proxmox, ничего там не меняя |
+| `destroy [имя …] [--yes]` | Удалить всё или указанные ресурсы вместе с зависимыми от них |
+| `cancel` | Снять блокировку после прерванного запуска |
+| `schema` | Вывести JSON Schema инвентаря — для подсказок в редакторе |
+| `pulumi …` | Выполнить любую команду Pulumi: `pulumi stack`, `pulumi state unprotect` |
 
-## Pulumi state
+## Полезно знать
 
-State сохраняется в `pulumi-state/` внутри примонтированного тома — персистентен между запусками. При первом запуске стек создаётся автоматически.
+- **Удаление.** Ресурс, убранный из инвентаря, при `deploy` удаляется. Машину с `protect: true` инструмент удалить откажется.
+- **Пересоздание.** Некоторые изменения требуют создать ресурс заново, например `node` без `migrate: true`. В `preview` такие строки начинаются с `+-`: у машины это потеря дисков.
+- **Перезагрузка.** Если изменение не применить на ходу, машина перезагрузится. С `reboot_after_update: false` она продолжит работать: изменение подействует после перезагрузки вручную, а то, для чего машину надо выключить, закончится ошибкой.
+- **Настройки, которыми управляют вручную.** `started`, `on_boot` и `startup` принимают `keep`: оставить как в Proxmox.
+- **Состояние.** Каталог `pulumi-state/` хранит, что уже создано. Без него инструмент попытается создать всё заново, поэтому держите его в резервной копии. Одно состояние — один кластер.
+- **Секреты.** В состоянии и в выводе пароли скрыты, но собранный `inventory.yaml` содержит их открыто. Не добавляйте в git его, `.env` и `pulumi-state/`.
+- **SSH.** Нужен только для файлов `snippets` и `backup` и для `idmaps` контейнеров: этого нет в API. Настраивается в `provider.ssh`.
+- **Только root@pam.** Часть настроек Proxmox не разрешает менять с токеном: создание токенов, аккаунты ACME, `kvm_arguments`, `cpu.affinity`, `hostpcis` по `id` и другие. Для них укажите в `provider` вместо токена `username` и `password`.
+
+## Версии
+
+Тег образа состоит из трёх частей: версия Pulumi, версия провайдера, версия инструмента — например `3.283.0-8.9.0-v0.0.1`. Для постоянной работы указывайте тег целиком, а не `latest`. Что изменилось и что сделать при обновлении, написано в [выпусках](https://github.com/lightvik/pulumi-proxmoxve/releases).
+
+## Разработка
+
+```bash
+pip install -r requirements-dev.txt
+ruff format . && ruff check . && mypy && pytest
+docker build -t pulumi-proxmoxve .
+```
+
+Устройство кода и правила — в [AGENTS.md](AGENTS.md). О том, какую часть работы сделал ИИ, — в [AI.md](AI.md).

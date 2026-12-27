@@ -663,7 +663,6 @@
      "enabled": true,
      "log": "text",
      "macro": "text",
-     "pos": 1,
      "proto": "tcp",
      "source": "text",
      "sport": "text",
