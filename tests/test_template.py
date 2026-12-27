@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import io
+import json
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from proxmoxve_deploy.errors import UserError
+from proxmoxve_deploy.template import render
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Path:
+    (tmp_path / "vars").mkdir()
+    return tmp_path
+
+
+def rendered(workspace: Path, text: str) -> str:
+    template = workspace / "inventory.yaml.j2"
+    template.write_text(text, encoding="utf-8")
+    return render(template)
+
+
+def test_environment(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TOKEN", 'a"b: c')
+    monkeypatch.delenv("MISSING", raising=False)
+    assert rendered(workspace, "{{ env.TOKEN | tojson }}") == '"a\\"b: c"'
+    assert rendered(workspace, "{{ env.MISSING | default('x') }}{% if env.MISSING %}y{% endif %}")
+    with pytest.raises(UserError, match=r"inventory\.yaml\.j2:2: не задана .* MISSING"):
+        rendered(workspace, "a: 1\nb: {{ env.MISSING }}")
+
+
+@pytest.mark.parametrize("text", ["{{ data.nope }}", "{% for i in data.nope %}{% endfor %}"])
+def test_missing_value_is_an_error(workspace: Path, text: str) -> None:
+    with pytest.raises(UserError, match="nope"):
+        rendered(workspace, "{% set data = {'a': 1} %}" + text)
+
+
+def test_other_files(workspace: Path) -> None:
+    (workspace / "vars" / "plain.yaml").write_text("size: 3", encoding="utf-8")
+    (workspace / "vars" / "nested.yaml.j2").write_text(
+        "size: {{ load_yaml('vars/plain.yaml').size + 1 }}", encoding="utf-8"
+    )
+    (workspace / "vars" / "key.pem").write_text("line 1\nline 2\n", encoding="utf-8")
+    assert rendered(workspace, "{{ load_yaml('vars/nested.yaml.j2').size }}") == "4"
+    assert rendered(workspace, "{{ load_file('vars/key.pem') | tojson }}") == '"line 1\\nline 2\\n"'
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("{{ load_yaml('nope.yaml') }}", "nope.yaml: "),
+        ("a\n{% if %}", r"inventory\.yaml\.j2:2: "),
+        ("{{ 1 / 0 }}", r"inventory\.yaml\.j2:1: "),
+        ("{{ load_yaml('vars/bad.yaml.j2') }}", r"vars/bad\.yaml\.j2:2: 'x' is undefined"),
+        ("{{ get_vm('https://pve') }}", "get_vm.*missing a required argument: 'api_token'"),
+    ],
+)
+def test_errors_name_the_place(workspace: Path, text: str, message: str) -> None:
+    (workspace / "vars" / "bad.yaml.j2").write_text("a: 1\nb: {{ x }}", encoding="utf-8")
+    with pytest.raises(UserError, match=message):
+        rendered(workspace, text)
+
+
+def test_api_functions(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    requests: list[urllib.request.Request] = []
+
+    def answer(request: urllib.request.Request, **_options: Any) -> io.BytesIO:
+        requests.append(request)
+        return io.BytesIO(json.dumps({"data": [{"name": "web"}]}).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", answer)
+    text = """{% set url, token = 'https://pve:8006/', 'root@pam!t=secret' %}
+{{ get_vms_legacy(url, token, 'pve1', True)[0].name }}
+{{ get_file(url, token, 'pve1', datastore_id='local', file_id='iso/a.iso')[0].name }}
+{{ sdn.fabric.node.get_ospf(url, token, 'f', 'n')[0].name }}
+{{ proxmox_get(url, token, '/pools', type='vm')[0].name }}"""
+    assert rendered(workspace, text).split() == ["web"] * 4
+    assert [
+        request.full_url.removeprefix("https://pve:8006/api2/json") for request in requests
+    ] == [
+        "/nodes/pve1/qemu",
+        "/nodes/pve1/storage/local/content/iso%2Fa.iso",
+        "/cluster/sdn/fabrics/f/nodes/n",
+        "/pools?type=vm",
+    ]
+    assert requests[0].get_header("Authorization") == "PVEAPIToken=root@pam!t=secret"
+
+
+def test_api_error_has_no_token(workspace: Path) -> None:
+    text = "{{ get_nodes('https://127.0.0.1:1', 'root@pam!t=secret') }}"
+    with pytest.raises(UserError, match="не отвечает") as caught:
+        rendered(workspace, text)
+    assert "secret" not in str(caught.value)

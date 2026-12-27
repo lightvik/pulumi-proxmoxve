@@ -13,7 +13,7 @@ from pulumi.runtime import mocks, rpc
 from pulumi.runtime.stack import run_pulumi_func
 
 ROOT = Path(__file__).resolve().parent.parent
-PROGRAM = ROOT / "sources" / "project" / "__main__.py"
+PROGRAM = ROOT / "proxmoxve_deploy" / "program" / "__main__.py"
 
 # Pulumi keeps futures of the root stack between runs, so every run needs the same loop.
 _LOOP = asyncio.new_event_loop()
@@ -69,11 +69,7 @@ def _plain(value: Any) -> Any:
 
 def run_program(inventory: Path, monkeypatch: Any) -> dict[str, Registered]:
     """Run the program with the given inventory. Keys of the result are Pulumi resource names."""
-    import loader
-
-    real_load = loader.load_inventory
-    monkeypatch.setattr(loader, "load_inventory", lambda _path: real_load(inventory))
-
+    monkeypatch.setenv("INVENTORY", str(inventory))
     recorder = _Recorder()
 
     async def main() -> None:

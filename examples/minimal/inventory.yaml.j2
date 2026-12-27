@@ -1,0 +1,34 @@
+# Одна VM из облачного образа. Перед запуском скопируйте .env.example в .env и заполните.
+provider:
+  endpoint: {{ env.PROXMOX_ENDPOINT }}
+  api_token: {{ env.PROXMOX_API_TOKEN | tojson }}
+  insecure: true  # самоподписанный сертификат Proxmox
+
+downloads:
+  - name: debian-13
+    node: pve
+    datastore: local
+    content_type: import  # тип содержимого должен быть разрешён в настройках хранилища
+    url: https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
+    filename: debian-13.qcow2
+    overwrite: false  # не скачивать заново, когда образ на сайте обновится
+
+vms:
+  - name: vm1
+    vmid: 100
+    node: pve
+    networks:
+      - bridge: vmbr0
+    disks:
+      - size: 10
+        datastore: local-lvm
+        import_from: local:import/debian-13.qcow2
+    agent:
+      enabled: false  # в образе Debian нет QEMU guest agent
+    initialization:
+      ip_configs:
+        - ipv4:
+            address: dhcp
+      user_account:
+        username: debian
+        password: {{ env.VM_PASSWORD | tojson }}

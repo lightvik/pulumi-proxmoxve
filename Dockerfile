@@ -16,19 +16,14 @@ RUN version() { python3 -c "import sys, importlib.metadata as m; print(m.version
     && pulumi plugin install resource proxmoxve "${PROXMOXVE}" \
         --server "https://github.com/muhlba91/pulumi-proxmoxve/releases/download/v${PROXMOXVE}"
 
-ARG PROJECT_VERSION=
-
 ENV PULUMI_BACKEND_URL=file:///workspace/pulumi-state \
     PULUMI_CONFIG_PASSPHRASE="" \
     PULUMI_PYTHON_CMD=python3 \
     PULUMI_SKIP_UPDATE_CHECK=true \
-    PYTHONPATH=/app/sources \
-    PROJECT_VERSION=${PROJECT_VERSION}
+    PYTHONPATH=/app
 
 WORKDIR /workspace
 
-COPY sources/ /app/sources/
-COPY entrypoint.py /entrypoint.py
-COPY render_helpers.py /render_helpers.py
+COPY proxmoxve_deploy/ /app/proxmoxve_deploy/
 
-CMD ["python3", "/entrypoint.py"]
+ENTRYPOINT ["python3", "-m", "proxmoxve_deploy"]

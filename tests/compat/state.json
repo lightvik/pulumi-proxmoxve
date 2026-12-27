@@ -4,20 +4,17 @@
   "inputs": {
    "path": "/storage/nfs",
    "roleId": "DatastoreUser",
-   "tokenId": "alice@pve!ci-token",
-   "userId": "alice@pve"
+   "tokenId": "alice@pve!ci-token"
   },
   "type": "proxmoxve:index/aclLegacy:AclLegacy"
  },
  "acl-ops-root": {
   "ignore_changes": [],
   "inputs": {
-   "groupId": "ops",
+   "groupId": "admins",
    "path": "/",
    "propagate": true,
-   "roleId": "Administrator",
-   "tokenId": "text",
-   "userId": "text"
+   "roleId": "Administrator"
   },
   "type": "proxmoxve:index/aclLegacy:AclLegacy"
  },
@@ -656,9 +653,7 @@
   "ignore_changes": [],
   "inputs": {
    "comment": "Web server firewall rules",
-   "containerId": 1,
    "name": "web-servers",
-   "nodeName": "text",
    "rules": [
     {
      "action": "ACCEPT",
@@ -666,12 +661,10 @@
      "dest": "text",
      "dport": "80,443",
      "enabled": true,
-     "iface": "text",
      "log": "text",
      "macro": "text",
      "pos": 1,
      "proto": "tcp",
-     "securityGroup": "text",
      "source": "text",
      "sport": "text",
      "type": "in"
@@ -689,8 +682,7 @@
      "comment": "Drop everything else",
      "type": "in"
     }
-   ],
-   "vmId": 1
+   ]
   },
   "type": "proxmoxve:cluster/firewall/security/groupLegacy:GroupLegacy"
  },
@@ -1420,7 +1412,6 @@
  "storage-cifs-cifs-backup": {
   "ignore_changes": [],
   "inputs": {
-   "backups": true,
    "contents": [
     "backup"
    ],
@@ -1445,7 +1436,6 @@
  "storage-dir-local-extra": {
   "ignore_changes": [],
   "inputs": {
-   "backups": true,
    "contents": [
     "images",
     "iso",
@@ -1502,7 +1492,6 @@
  "storage-nfs-nfs-data": {
   "ignore_changes": [],
   "inputs": {
-   "backups": true,
    "contents": [
     "images",
     "iso",
@@ -1525,7 +1514,6 @@
  "storage-pbs-pbs-main": {
   "ignore_changes": [],
   "inputs": {
-   "backups": true,
    "contents": [
     "backup"
    ],

@@ -1,0 +1,7 @@
+# The name is part of the state path and of every URN: do not change it.
+name: proxmoxve-project
+runtime:
+  name: python
+  options:
+    toolchain: pip
+description: Proxmox VE resources from inventory.yaml
