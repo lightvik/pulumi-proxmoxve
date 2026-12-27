@@ -28,7 +28,6 @@ class ContainerMemory(Spec):
 class ContainerDisk(Spec):
     size: int = 4
     datastore: str = Field(default="local", serialization_alias="datastore_id")
-    path_in_datastore: str | None = None
     acl: bool | None = None
     quota: bool | None = None
     replicate: bool | None = None
@@ -50,7 +49,6 @@ class ContainerNetwork(Spec):
 class MountPoint(Spec):
     path: str
     volume: str
-    path_in_datastore: str | None = None
     size: str | None = None
     acl: bool | None = None
     backup: bool | None = None

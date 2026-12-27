@@ -1,69 +1,56 @@
 # AGENTS.md
 
-Pulumi-based infrastructure-as-code tool for Proxmox VE. Users write an `inventory.yaml` (or `inventory.yaml.j2`) describing their desired state; this project renders it and applies it via Pulumi using the `pulumi-proxmoxve` SDK.
+A tool that brings a Proxmox VE cluster to the state described in one inventory file. It renders the inventory from a Jinja2 template, validates it with Pydantic and applies it with Pulumi through `pulumi-proxmoxve`. Everything runs inside one Docker image; the user mounts a directory with the inventory at `/workspace`.
 
-## Deep-dive references
-
-| Topic | File |
-| --- | --- |
-| Runtime pipeline (Docker → Jinja2 → Pulumi) | [agents/architecture.md](agents/architecture.md) |
-| Inventory model and all top-level fields | [agents/inventory.md](agents/inventory.md) |
-| Builder pattern and adding new resource types | [agents/builders.md](agents/builders.md) |
-| Jinja2 render helpers and data-source functions | [agents/jinja2.md](agents/jinja2.md) |
-
-## File map
+## How a run works
 
 ```text
-pulumi-proxmoxve/
-├── Dockerfile                    # image: OracleLinux 10 + Pulumi + pulumi-proxmoxve + rich
-├── entrypoint.py                 # renders inventory.yaml.j2, then runs pulumi up (rich UI)
-├── inventory.yaml.j2             # РАБОЧИЙ файл пользователя — не добавлять сюда примеры
-├── render_helpers.py             # Jinja2 globals — Proxmox REST API helpers
-├── sources/
-│   ├── models.py                 # ALL Pydantic models; Inventory is the root
-│   ├── loader.py                 # load_inventory(path) → Inventory
-│   ├── project/
-│   │   ├── Pulumi.yaml
-│   │   └── __main__.py           # Pulumi program entry point
-│   ├── vm.py                     # build_vm()
-│   ├── lxc.py                    # build_container()
-│   ├── cloned_vm.py              # build_cloned_vm()
-│   ├── pool.py                   # build_pool()
-│   ├── ha.py                     # build_ha_group/resource/rule()
-│   ├── backup.py                 # build_backup_job()
-│   ├── replication.py            # build_replication()
-│   ├── rbac.py                   # build_rbac()
-│   ├── firewall.py               # build_firewall()
-│   ├── acme.py                   # build_acme()
-│   ├── cluster_misc.py           # build_cluster_misc()
-│   ├── sdn.py                    # build_sdn_zone/vnet/subnet/applier/fabric_*()
-│   ├── network.py                # build_linux_bridge/vlan()
-│   ├── node_config.py            # build_dns/hosts/time()
-│   ├── storage.py                # build_storages()
-│   ├── download.py               # build_download_file()
-│   └── upload.py                 # build_upload_file()
-└── docs/
-    ├── inventory.yaml.j2         # полный аннотированный пример всех полей inventory
-    └── jinja_functions.md        # reference for all render_helpers.py functions
+inventory.yaml.j2 ── template.py ──► inventory.yaml ── loader.py ──► Inventory (models/)
+                     (Jinja2, API                                        │
+                      queries)                                    graph.py: plan()
+                                                                         │ resources in order,
+pulumi up ──► program/__main__.py: registers every resource ◄────────────┘ with dependencies
 ```
 
-## Before committing
+| Path | Purpose |
+| --- | --- |
+| `proxmoxve_deploy/__main__.py`, `menu.py` | Command line and menu |
+| `proxmoxve_deploy/commands.py` | What the commands do |
+| `proxmoxve_deploy/engine.py` | Runs the Pulumi CLI, reads the state |
+| `proxmoxve_deploy/template.py`, `proxmox_api.py` | Template rendering and the functions that query Proxmox |
+| `proxmoxve_deploy/loader.py` | Reads the YAML and turns errors into messages with the place in the file |
+| `proxmoxve_deploy/models/` | One class per resource: fields, SDK class, Pulumi name, dependencies |
+| `proxmoxve_deploy/graph.py` | Orders the resources |
+| `proxmoxve_deploy/program/` | The Pulumi program. Knows nothing about particular resource types |
+| `docs/inventory.yaml.j2` | Reference of every field |
+| `examples/` | Inventories to start from |
+| `tests/compat/` | An inventory and the state the last 8.2.1 release made of it |
 
-Always run before every commit to avoid CI failures:
+## Adding a resource or a field
+
+1. Describe it in `models/`. A resource is a subclass of `Resource` with `sdk_class` and `label`. Fields are named like the SDK arguments; use `serialization_alias` where the inventory name differs. Secrets are `SecretStr`.
+2. Add the resource to its section in `Inventory`.
+3. `provides()` and `requires()` connect it with other resources through string keys such as `storage:local`. A key nobody provides is ignored.
+4. Describe every field in `docs/inventory.yaml.j2`, in Russian.
+
+The tests then check the rest: `test_contract.py` compares the models with the SDK, `test_docs.py` renders the reference, registers it in a mock engine and requires every field to be there.
+
+## Rules
+
+- **Never change `label`, the project name or the stack name.** They are part of the state: Pulumi would delete the resource and create it again, for a VM together with its disks. If the SDK class changes, set `formerly` to the old type token. `test_compat.py` guards this.
+- Messages for the user are in Russian and say what to do. They never contain values from the inventory: those may be secrets.
+- Errors the user can fix are `UserError`. Everything else should fail with a traceback.
+- Mocks accept values that the real provider rejects. Before a release, run `preview` of the reference and `deploy` of a real inventory against a throwaway Proxmox VE.
+
+## Checks
 
 ```bash
 pip install -r requirements-dev.txt
-ruff format .
-ruff check .
-pytest
+ruff format . && ruff check . && mypy && pytest
 ```
 
-## Critical rules
+## Updating versions and releasing
 
-- **Never pass `None` to SDK kwargs.** All optional fields must be guarded: `if spec.foo is not None`.
-- **`sources/` is the Python path root.** Imports inside `sources/project/__main__.py` resolve from `sources/` (`from models import ...`, not `from sources.models import ...`).
-- **`render_helpers.py` uses stdlib only** (`urllib.request`, `ssl`, `json`). Do not add third-party imports — `requests` is not installed. Third-party deps belong in `entrypoint.py`, not here.
-- **`entrypoint.py` uses `rich`** for all terminal output (panels, rules, spinners, tables). It imports `render_helpers.JINJA2_GLOBALS` directly — no subprocess/heredoc.
-- **Adding a resource type requires 4 files** — see [agents/builders.md](agents/builders.md).
-- **`Inventory` in `sources/models.py` is the only root model.** Every new top-level section must be added there.
-- **Versions are pinned in `requirements.txt`.** `Dockerfile` takes the Pulumi CLI and provider plugin versions from it, the release tag must match it. Check the SDK for available resource/arg names before writing builder code.
+Versions live in `requirements.txt`; the Dockerfile takes the CLI and the provider plugin from there. After an update run the tests: `test_contract.py` lists new, removed and renamed SDK arguments.
+
+A release is a tag `<pulumi>-<pulumi-proxmoxve>-v<tool>` on `master`, the last part being `__version__` from `proxmoxve_deploy/__init__.py`. The workflow checks that they match, builds the image and pushes it under this tag and `latest`.

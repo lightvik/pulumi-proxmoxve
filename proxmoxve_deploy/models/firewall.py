@@ -76,7 +76,6 @@ class Rule(Spec):
     log: str | None = None
     macro: str | None = None
     security_group: str | None = None
-    pos: int | None = None
 
     def uses(self) -> Iterable[str]:
         """The security group, aliases and IP sets the rule mentions."""

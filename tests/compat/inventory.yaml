@@ -363,7 +363,6 @@ firewall:
       sport: text
       log: text
       macro: text
-      pos: 1
     - type: in
       action: ACCEPT
       proto: tcp

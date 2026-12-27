@@ -20,10 +20,16 @@ from proxmoxve_deploy.models.sdn import Finalizer
 NOT_OFFERED = {
     # Set for every network device, and in the wrong place here.
     "VmLegacy": {"mac_addresses"},
-    # Replaced by the `servers` list.
-    "ContainerLegacy": {"initialization.dns.server"},
-    # Security groups exist only in the cluster as a whole.
-    "cluster.firewall.security.GroupLegacy": {"container_id", "node_name", "vm_id"},
+    "ContainerLegacy": {
+        # Replaced by the `servers` list.
+        "initialization.dns.server",
+        # Computed by the provider.
+        "disk.path_in_datastore",
+        "mount_points.path_in_datastore",
+    },
+    # Security groups exist only in the cluster as a whole. The position is computed.
+    "cluster.firewall.security.GroupLegacy": {"container_id", "node_name", "vm_id", "rules.pos"},
+    "firewall.RulesLegacy": {"rules.pos"},
     # A clone keeps the hardware of its source; anything else is a job for `vms`.
     "cloned.Vm": {"cdrom", "cpu", "delete", "disk", "memory", "network", "rng", "timeouts", "vga"},
     # Computed by the provider.

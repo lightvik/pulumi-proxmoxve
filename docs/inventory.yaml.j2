@@ -1,1270 +1,1155 @@
 {#
-==============================================================================
-  INVENTORY.YAML.J2  —  Полный справочник конфигурации
-==============================================================================
+  Справочник: все разделы и поля инвентаря с примерами значений.
 
-  Файл является Jinja2-шаблоном. При старте контейнера рендерится в
-  /workspace/inventory.yaml, с которым работает Pulumi-стек.
+  Это не заготовка: он описывает вымышленный кластер целиком. Начните с examples/minimal
+  и берите отсюда нужные куски. Обязательны только provider и поля с пометкой «обязательно»,
+  неизвестное поле — ошибка. Тест проверяет, что файл верен и в нём есть каждое поле моделей.
 
-  JINJA2 — КРАТКАЯ СПРАВКА
-  ──────────────────────────────────────────────────────────────────────────
+  Функции шаблона описаны в docs/jinja_functions.md. Коротко:
+    {{ env.NAME }}                    переменная окружения; если её нет, запуск остановится
+    {{ env.NAME | default('x') }}     то же со значением по умолчанию
+    {{ env.NAME | tojson }}           в кавычках и с экранированием: так безопасно подставлять пароли
+    {{ load_yaml('vars.yaml').key }}  данные из другого файла, путь считается от этого файла
+    {{ load_file('id_ed25519') | tojson }}   содержимое файла целиком
 
-  Переменные из окружения (docker run -e VAR=val):
-      {{ env.MY_VAR }}
-      {{ env.get('MY_VAR', 'default') }}   ← с fallback
-
-  Переменные внутри шаблона:
-      {% set my_var = "value" %}
-      {{ my_var }}
-
-  Импорт данных из другого YAML-файла (путь относительно inventory.yaml.j2):
-      {% set secrets = load_yaml('secrets.yaml') %}
-      {{ secrets.api_token }}
-
-  Условия:
-      {% if env.get('ENABLE_SDN') == 'true' %}
-      sdn:
-        ...
-      {% endif %}
-
-  Циклы:
-      {% for i in range(1, 4) %}
-      - name: node{{ i }}
-      {% endfor %}
-
-  Комментарии Jinja2 (не попадают в итоговый файл):
-      {# это комментарий #}
-
-  Комментарии YAML (попадают в итоговый файл):
-      # это комментарий
-
-==============================================================================
+  Файлы для uploads лежат рядом с инвентарём, внутри контейнера это /workspace.
 #}
+{% set node = env.PROXMOX_NODE | default('pve1') %}
 
-{# ── Переменные шаблона ─────────────────────────────────────────────── #}
-{# Задайте через docker run -e, или измените значения по умолчанию здесь #}
-
-{% set proxmox_node = env.get('PROXMOX_NODE', 'pve') %}
-
-# ==============================================================================
-# PROVIDER
-# ==============================================================================
+# ── Подключение ──────────────────────────────────────────────────────────────────────────────────
 provider:
-  endpoint: {{ env.PROXMOX_ENDPOINT }} # Формат:  https://<host-or-ip>:8006
-  insecure: true
-  api_token: {{ env.PROXMOX_TOKEN }}   # Формат токена: user@realm!token-id=token-secret
-  # ssh — требуется в двух случаях:
-  #   1. uploads с content_type: snippets или backup (FileLegacy передаёт файл по SSH)
-  #   2. containers с полем idmaps (Proxmox API не поддерживает lxc.idmap — пишется по SSH)
-  #
-  # Приоритет аутентификации: agent > private_key > password
-  #
-  # ssh:
-  #   username: root                                    # SSH-пользователь на ноде Proxmox
-  #
-  #   # Вариант 1: приватный ключ (PEM, без passphrase)
-  #   private_key: {{ env.PROXMOX_SSH_PRIVATE_KEY }}
-  #
-  #   # Вариант 2: пароль
-  #   password: {{ env.PROXMOX_SSH_PASSWORD }}
-  #
-  #   # Вариант 3: ssh-agent (ключ уже загружен через ssh-add)
-  #   agent: true
-  #   agent_socket: /tmp/ssh-agent.sock                # по умолчанию берётся из $SSH_AUTH_SOCK
-  #   agent_forwarding: false                          # проброс агента дальше по цепочке
+  endpoint: {{ env.PROXMOX_ENDPOINT }}          # обязательно, https://<адрес>:8006
+  insecure: true                                # не проверять сертификат, по умолчанию false
+  api_token: {{ env.PROXMOX_API_TOKEN | tojson }}   # user@realm!id=secret
+  # Вместо токена — вход по паролю. Он нужен для rbac.user_tokens: токену Proxmox не даёт
+  # создавать токены.
+  # username: root@pam
+  # password: {{ env.PROXMOX_PASSWORD | default('') | tojson }}
+  # otp: "123456"
+  min_tls: "1.3"                                # 1.0 | 1.1 | 1.2 | 1.3
+  tmp_dir: /tmp                                 # временные файлы при загрузке на узел
+  api_headers:                                  # заголовки для прокси перед API
+    X-Proxy-Key: {{ env.PROXY_KEY | tojson }}
+  # SSH нужен для uploads с content_type snippets и backup и для containers.idmaps:
+  # в API Proxmox этого нет. Способы входа по приоритету: agent, private_key, password.
+  ssh:
+    username: root
+    private_key: {{ load_file('files/id_ed25519') | tojson }}   # без пароля на ключе
+    password: {{ env.PROXMOX_SSH_PASSWORD | tojson }}
+    agent: false                                # в контейнер надо передать сокет агента
+    agent_socket: /tmp/ssh-agent.sock
+    agent_forwarding: false
+    node_address_source: api                    # api | dns — откуда брать адреса узлов
+    nodes:                                      # или адреса явно
+      - name: pve1
+        address: 10.0.0.11
+        port: 22
+    root_ticket: false                          # получать по SSH билет root@pam для операций,
+                                                # недоступных токену: hook_script_file_id и другие
+    socks5_server: 10.0.0.5:1080
+    socks5_username: proxy
+    socks5_password: {{ env.SOCKS5_PASSWORD | tojson }}
 
-# ==============================================================================
-# NETWORK BRIDGES  —  Linux-бриджи на узлах Proxmox (опционально)
-# ==============================================================================
-# network_bridges:
-#   - node: {{ proxmox_node }}
-#     name: vmbr1                  # имя интерфейса (vmbr0–vmbr4094)
-#     ports: [ens19]               # физические порты бриджа
-#     address: 10.10.0.1/24        # IPv4/CIDR (опционально)
-#     address6: "fd00::1/64"       # IPv6/CIDR (опционально)
-#     gateway: 10.10.0.254         # опционально
-#     gateway6: "fd00::1"          # опционально
-#     vlan_aware: true             # VLAN-aware бридж
-#     autostart: true
-#     mtu: 1500
-#     comment: "Internal network"
-#     # timeout_reload: 100
-
-# ==============================================================================
-# NETWORK VLANS  —  VLAN-интерфейсы на узлах Proxmox (опционально)
-# ==============================================================================
-# network_vlans:
-#   # Вариант 1: имя = интерфейс.тег (interface и vlan не нужны)
-#   - node: {{ proxmox_node }}
-#     name: ens18.10               # VLAN tag берётся из имени
-#     address: 192.168.10.1/24
-#     autostart: true
-#   # Вариант 2: произвольное имя (interface и vlan обязательны)
-#   - node: {{ proxmox_node }}
-#     name: vlan_mgmt
-#     interface: ens18             # raw device
-#     vlan: 100                    # VLAN tag
-#     address: 172.16.0.1/24
-#     gateway: 172.16.0.254
-#     autostart: true
-#     comment: "Management VLAN"
-
-# ==============================================================================
-# NODE DNS  —  настройки DNS на узлах (опционально)
-# ==============================================================================
-# node_dns:
-#   - node: {{ proxmox_node }}
-#     servers: [1.1.1.1, 8.8.8.8]
-#     domain: example.local        # search domain (опционально)
-
-# ==============================================================================
-# NODE HOSTS  —  /etc/hosts на узлах (опционально)
-# ==============================================================================
-# node_hosts:
-#   - node: {{ proxmox_node }}
-#     entries:
-#       - address: 10.0.0.1
-#         hostnames: [pve.example.local, pve]
-#       - address: 10.0.0.2
-#         hostnames: [storage.example.local]
-
-# ==============================================================================
-# NODE TIME  —  часовой пояс на узлах (опционально)
-# ==============================================================================
-# node_time:
-#   - node: {{ proxmox_node }}
-#     time_zone: Europe/Moscow     # TZ из IANA database
-
-# ==============================================================================
-# STORAGES  —  подключение хранилищ к Proxmox (опционально)
-# ==============================================================================
-# storages:
-#
-#   # NFS — сетевое файловое хранилище
-#   nfs:
-#     - resource_id: nfs-data
-#       server: 192.168.1.100
-#       export: /mnt/data
-#       contents: [images, iso, vztmpl, snippets]
-#       nodes: [{{ proxmox_node }}]        # ограничить узлами (опционально)
-#       # backups: true
-#       # options: "vers=4"
-#       # preallocation: off               # off | metadata | falloc | full
-#       # disable: false
-#
-#   # CIFS/SMB — Windows-совместимое хранилище
-#   cifs:
-#     - resource_id: cifs-backup
-#       server: 192.168.1.200
-#       share: backup
-#       username: proxmox
-#       password: {{ env.CIFS_PASSWORD }}
-#       contents: [backup]
-#       # domain: WORKGROUP
-#       # subdirectory: proxmox
-#
-#   # LVM — блочное хранилище на базе LVM
-#   lvm:
-#     - resource_id: lvm-ssd
-#       volume_group: pve-ssd
-#       contents: [images, rootdir]
-#       # shared: false
-#       # wipe_removed_volumes: false
-#
-#   # LVM-thin — тонкое provisioning на базе LVM
-#   lvmthin:
-#     - resource_id: lvmthin-data
-#       volume_group: pve
-#       thin_pool: data
-#       contents: [images, rootdir]
-#
-#   # ZFS pool — хранилище на базе ZFS
-#   zfspool:
-#     - resource_id: zfs-tank
-#       zfs_pool: tank/proxmox
-#       contents: [images, rootdir]
-#       # blocksize: "8k"
-#       # thin_provision: false
-#
-#   # PBS — Proxmox Backup Server
-#   pbs:
-#     - resource_id: pbs-main
-#       server: 192.168.1.50
-#       datastore: main
-#       username: backup-user@pbs
-#       password: {{ env.PBS_PASSWORD }}
-#       contents: [backup]
-#       # fingerprint: "AA:BB:..."        # TLS fingerprint сервера
-#       # namespace: my/namespace
-#       # encryption_key: "..."
-#       # generate_encryption_key: true
-#
-#   # Directory — директория на локальной файловой системе
-#   dir:
-#     - resource_id: local-extra
-#       path: /mnt/extra
-#       contents: [images, iso, vztmpl, backup, snippets]
-#       # shared: false
-
-# ==============================================================================
-# DOWNLOADS  —  скачивание ISO/шаблонов через Proxmox API (опционально)
-# ==============================================================================
-# downloads:
-#   - name: ubuntu-24-04
-#     node: {{ proxmox_node }}
-#     datastore: local
-#     url: https://releases.ubuntu.com/24.04/ubuntu-24.04.1-live-server-amd64.iso
-#     filename: ubuntu-24.04-live-server-amd64.iso
-#     content_type: iso          # iso | vztmpl | snippets
-#     # checksum: "sha256:abc..."
-#     # checksum_algorithm: sha256
-#     # overwrite: false
-#     # verify: true
-#     # decompression_algorithm: gz
-
-# ==============================================================================
-# UPLOADS  —  загрузка файлов с локальной машины на Proxmox (опционально)
-# ==============================================================================
-# Pulumi передаёт файл через API. Для больших ISO используйте downloads: —
-# там Proxmox скачивает сам по URL без участия клиентской машины.
-#
-# content_type: допустимые значения:
-#   iso      — ISO-образы (.iso, .img). НЕ подходит для импорта дисков VM.
-#   import   — Образы дисков для импорта в VM (.qcow2, .img).
-#              Требует включения "Disk image (import)" на хранилище:
-#              Datacenter → Storage → <datastore> → Edit → Content.
-#   snippets — Произвольные файлы (cloud-init, скрипты и т.п.)
-#   vztmpl   — Шаблоны LXC-контейнеров (.tar.gz, .tar.zst)
-#
-# file_name нужен только когда path — это URL без расширения в имени файла.
-#   Провайдер берёт basename из path автоматически, поэтому для локальных
-#   файлов с валидным расширением (.qcow2, .img) file_name не указывай.
-#
-# uploads:
-#   # Пример 1: загрузка ISO-образа
-#   - name: my-iso
-#     node: {{ proxmox_node }}
-#     datastore: local
-#     content_type: iso
-#     source_file:
-#       path: /workspace/some.iso
-#     overwrite: true
-#     timeout_upload: 3600
-#
-#   # Пример 2: загрузка диска для импорта в VM (qcow2, локальный файл)
-#   # После загрузки ссылаться как: import_from: local:import/disk.qcow2
-#   - name: my-disk
-#     node: {{ proxmox_node }}
-#     datastore: local
-#     content_type: import
-#     source_file:
-#       path: /workspace/disk.qcow2
-#     overwrite: true
-#     timeout_upload: 3600
-#
-#   # Пример 3: загрузка диска по URL (имя файла берётся из URL)
-#   # Если URL не содержит расширения — укажи file_name явно
-#   - name: my-disk-from-url
-#     node: {{ proxmox_node }}
-#     datastore: local
-#     content_type: import
-#     source_file:
-#       path: https://example.com/images/disk        # URL без расширения
-#       file_name: disk.img                          # задать явно
-#     overwrite: true
-#     timeout_upload: 3600
-#
-#   # Пример 4: загрузка cloud-init сниппета
-#   - name: my-cloud-init
-#     node: {{ proxmox_node }}
-#     datastore: local
-#     content_type: snippets
-#     source_file:
-#       path: /workspace/cloud-init.yaml
-#       # checksum: "sha256:abc123..."   # проверка целостности
-#       # insecure: false                # пропустить TLS для URL
-#     # file_mode: "0644"               # только для root@pam
-#     # overwrite: true
-#     # timeout_upload: 1800            # секунды
-
-# ==============================================================================
-# CLONED_VMS  —  облегчённое клонирование VM (опционально)
-# ==============================================================================
-# Используйте когда нужно клонировать шаблон без изменения конфигурации.
-# Для VM с кастомными CPU/disk/network используйте раздел vms: с clone:.
-#
-# cloned_vms:
-#   - name: app01
-#     node: {{ proxmox_node }}
-#     legacy: true                 # true → cloned.VmLegacy (рекомендуется)
-#     clone:
-#       source_vm_id: 9000         # VMID шаблона-источника
-#       # source_node_name: pve    # нода шаблона (если отличается от node)
-#       # full: true               # полный клон (по умолчанию linked)
-#       # target_datastore: local-zfs
-#       # target_format: raw       # raw | qcow2
-#       # snapshot_name: snap1     # клонировать из снапшота
-#       # bandwidth_limit: 100     # MB/s
-#       # retries: 3
-#       # pool_id: production
-#     # description: "Managed by Pulumi"
-#     # tags: ["pulumi", "app"]
-#     # started: true
-#     # stop_on_destroy: true
-#     # purge_on_destroy: false
-#     # delete_unreferenced_disks_on_destroy: false
-
-# ==============================================================================
-# RBAC  —  роли, группы, пользователи, токены, ACL, realm'ы (опционально)
-# ==============================================================================
-# rbac:
-#
-#   # ── Роли ─────────────────────────────────────────────────────────────────
-#   roles:
-#     - name: vm-operator
-#       role_id: VMOperator          # если не задан — Pulumi назначит
-#       privileges:
-#         - VM.PowerMgmt
-#         - VM.Console
-#         - VM.Audit
-#
-#   # ── Группы ───────────────────────────────────────────────────────────────
-#   groups:
-#     - name: ops-team
-#       group_id: ops                # если не задан — Pulumi назначит
-#       comment: "Operations team"
-#       acls:                        # встроенные ACL-записи группы
-#         - path: /vms
-#           role_id: VMOperator
-#           propagate: true
-#
-#   # ── Пользователи ─────────────────────────────────────────────────────────
-#   users:
-#     - name: alice
-#       user_id: alice@pve           # user@realm
-#       first_name: Alice
-#       last_name: Smith
-#       email: alice@example.com
-#       enabled: true
-#       password: "{{ env.ALICE_PASSWORD }}"
-#       groups: [ops]
-#       # expiration_date: "2027-01-01T00:00:00Z"
-#       # keys: "ssh-ed25519 AAAA..."
-#       acls:                        # встроенные ACL-записи пользователя
-#         - path: /storage/backup
-#           role_id: DatastoreAdmin
-#           propagate: false
-#
-#   # ── Токены API ───────────────────────────────────────────────────────────
-#   user_tokens:
-#     - name: alice-ci
-#       user_id: alice@pve
-#       token_name: ci-token
-#       comment: "CI/CD token"
-#       privileges_separation: true  # токен ограничен правами ниже пользователя
-#       # expiration_date: "2027-01-01T00:00:00Z"
-#
-#   # ── ACL (отдельные записи) ────────────────────────────────────────────────
-#   acls:
-#     - name: ops-root
-#       path: /
-#       role_id: Administrator
-#       group_id: ops
-#       propagate: true
-#     - name: alice-storage
-#       path: /storage/nfs
-#       role_id: DatastoreUser
-#       user_id: alice@pve
-#       # token_id: alice@pve!ci-token  # или токен вместо пользователя
-#
-#   # ── LDAP realm ───────────────────────────────────────────────────────────
-#   realm_ldap:
-#     - name: corp-ldap
-#       realm: corp                  # имя realm в Proxmox
-#       server1: ldap.corp.example.com
-#       # server2: ldap2.corp.example.com  # резервный сервер
-#       port: 389
-#       base_dn: "DC=corp,DC=example,DC=com"
-#       bind_dn: "CN=proxmox,OU=svc,DC=corp,DC=example,DC=com"
-#       bind_password: "{{ env.LDAP_BIND_PASSWORD }}"
-#       user_attr: sAMAccountName
-#       user_classes: person
-#       group_dn: "OU=groups,DC=corp,DC=example,DC=com"
-#       group_classes: group
-#       mode: ldap                   # ldap | ldaps | ldap+starttls
-#       verify: false
-#       default: false
-#       comment: "Corporate LDAP"
-#       sync_attributes: "email=mail,firstname=givenName,lastname=sn"
-#
-#   # ── OpenID Connect realm ──────────────────────────────────────────────────
-#   realm_openid:
-#     - name: keycloak
-#       realm: keycloak
-#       issuer_url: https://keycloak.example.com/realms/proxmox
-#       client_id: proxmox
-#       client_key: "{{ env.OIDC_CLIENT_SECRET }}"
-#       username_claim: preferred_username
-#       scopes: "email profile"
-#       autocreate: true
-#       default: false
-#       comment: "Keycloak SSO"
-#       groups_claim: groups
-#       groups_autocreate: true
-#
-#   # ── Realm Sync ────────────────────────────────────────────────────────────
-#   realm_sync:
-#     - name: corp-sync
-#       realm: corp
-#       scope: both                  # users | groups | both
-#       enable_new: true
-#       full: false                  # полная синхронизация (перезапись)
-#       purge: false                 # удалять отсутствующих пользователей
-#       dry_run: false
-#       # remove_vanished: "acl;properties"
-
-# ==============================================================================
-# FIREWALL  —  кластерный и узловой firewall, правила, алиасы, IP-сеты
-# ==============================================================================
-# firewall:
-#
-#   # ── Кластерный firewall (singleton) ──────────────────────────────────────
-#   cluster:
-#     enabled: true
-#     ebtables: false
-#     input_policy: DROP        # ACCEPT | DROP | REJECT
-#     output_policy: ACCEPT
-#     forward_policy: DROP
-#     # log_ratelimit:
-#     #   enabled: true
-#     #   rate: "1/second"
-#     #   burst: 5
-#
-#   # ── Security groups (cluster.firewall.security.GroupLegacy) ───────────────
-#   security_groups:
-#     - name: web-servers
-#       comment: "Web server firewall rules"
-#       rules:
-#         - type: in
-#           action: ACCEPT
-#           proto: tcp
-#           dport: "80,443"
-#           comment: "Allow HTTP/HTTPS"
-#         - type: in
-#           action: ACCEPT
-#           proto: tcp
-#           dport: "22"
-#           source: "+trusted-hosts"  # IP-set reference
-#           comment: "Allow SSH from trusted"
-#         - type: in
-#           action: DROP
-#           comment: "Drop everything else"
-#
-#   # ── Настройки firewall на уровне ноды (node.Firewall) ────────────────────
-#   node_firewalls:
-#     - node: pve1
-#       enabled: true
-#       nftables: false
-#       ndp: true               # Neighbor Discovery Protocol
-#       nosmurfs: true
-#       log_level_in: nolog     # emerg | alert | crit | err | warning | notice | info | debug | nolog
-#       log_level_out: nolog
-#       log_level_forward: nolog
-#       nf_conntrack_max: 262144
-#       nf_conntrack_tcp_timeout_established: 432000
-#
-#   # ── Алиасы IP-адресов (firewall.AliasLegacy) ─────────────────────────────
-#   aliases:
-#     - name: my-database
-#       cidr: 10.0.1.50
-#       comment: "Main database server"
-#     - name: backup-net
-#       cidr: 192.168.100.0/24
-#       comment: "Backup network"
-#       # node_name: pve1        # привязать к конкретной ноде
-#       # vm_id: 100             # или к конкретной VM
-#
-#   # ── IP-сеты (firewall.IpsetLegacy) ───────────────────────────────────────
-#   ipsets:
-#     - name: trusted-hosts
-#       comment: "Trusted management hosts"
-#       cidrs:
-#         - name: 10.10.0.0/24
-#           comment: "Office network"
-#         - name: 192.168.1.100
-#           comment: "Admin workstation"
-#         - name: 10.99.0.0/24
-#           nomatch: true        # исключить из набора
-#
-#   # ── Настройки firewall для VM/CT (firewall.OptionsLegacy) ────────────────
-#   options:
-#     - name: vm100-fw
-#       node_name: pve1
-#       vm_id: 100
-#       enabled: true
-#       dhcp: false
-#       ipfilter: true           # блокировать трафик с IP не из конфига VM
-#       macfilter: true
-#       ndp: true
-#       input_policy: DROP
-#       output_policy: ACCEPT
-#       log_level_in: nolog
-#       log_level_out: nolog
-#
-#   # ── Правила firewall для VM/CT (firewall.RulesLegacy) ────────────────────
-#   rules:
-#     - name: vm100-rules
-#       node_name: pve1
-#       vm_id: 100
-#       # container_id: 200      # для LXC-контейнера
-#       rules:
-#         - type: in
-#           action: ACCEPT
-#           proto: tcp
-#           dport: "22"
-#           source: "+trusted-hosts"
-#           comment: "SSH from trusted"
-#           enabled: true
-#         - type: in
-#           security_group: web-servers  # применить security group
-#         - type: out
-#           action: ACCEPT
-#           comment: "Allow all outbound"
-
-# ==============================================================================
-# POOLS  —  логические группы для организации VM
-# ==============================================================================
-# pools:
-#   - id: production
-#     comment: "Production VMs"
-#   - id: staging
-#     comment: "Staging environment"
-
-# ==============================================================================
-# HA GROUPS  —  группы High Availability
-# ==============================================================================
-# ha_groups:
-#   - name: critical
-#     comment: "Critical infrastructure VMs"
-#     no_failback: false     # запретить возврат на основную ноду
-#     restricted: false      # миграция только внутри группы
-#     nodes:
-#       - node: pve1
-#         priority: 3        # выше = предпочтительнее
-#       - node: pve2
-#         priority: 2
-
-# ==============================================================================
-# HA FENCING RULES  —  правила фенсинга (HaruleLegacy)
-# ==============================================================================
-# ha_rules:
-#   - name: fence-rule-1
-#     resource_id: "my-fence-rule"   # опционально; если не задан — Pulumi назначит
-#     affinity: required             # required | preferred
-#     comment: "GPU node fencing"
-#     disable: false
-#     nodes:
-#       pve1: 100                    # {node_name: priority}
-#       pve2: 50
-#     resources:                     # ресурсы, на которые распространяется правило
-#       - vm:100
-#       - ct:200
-#     rule: my-fence-rule-name
-#     strict: false
-#     type: qemu                     # lxc | qemu | service | storage
-
-# ==============================================================================
-# BACKUP JOBS  —  задания резервного копирования (backup.Job)
-# ==============================================================================
-# backups:
-#   - name: nightly-backup
-#     storage: backup-storage        # хранилище для бэкапов
-#     schedule: "0 2 * * *"         # cron или PVE-формат: "0 2 * * *" / "daily"
-#     all: true                      # бэкапить все VM/CT на ноде
-#     # vmids: ["100", "101", "200"] # или список конкретных VM/CT
-#     # pool: production             # только VM из этого пула
-#     # node: pve1                   # ограничить конкретной нодой
-#     enabled: true
-#     mode: snapshot                 # snapshot | suspend | stop
-#     compress: zstd                 # 0 | 1 | gzip | lzo | zstd
-#     mailnotification: failure      # always | failure
-#     # mailtos: [admin@example.com]
-#     # notes_template: "Backup {{guestname}}"
-#     # exclude_paths: [/tmp, /var/cache]
-#     # fleecing:
-#     #   enabled: true
-#     #   storage: fast-storage
-#     # performance:
-#     #   max_workers: 2
-#     #   pbs_entries_max: 0
-#     # prune_backups:               # политика хранения бэкапов
-#     #   keep-daily: "7"
-#     #   keep-weekly: "4"
-#     #   keep-monthly: "3"
-#     # protected: false
-#     # remove: true                 # удалять старые бэкапы согласно prune_backups
-#     # repeat_missed: false         # повторить пропущенное задание
-#     # stdexcludes: true            # исключать стандартные временные файлы
-#     # bwlimit: 0                   # KB/s, 0 = без ограничений
-#     # ionice: 7
-#     # lockwait: 180                # минут ожидания снятия блокировки
-#     # stopwait: 10                 # минут ожидания остановки VM
-#     # pigz: 0                      # потоков для pigz (0 = auto)
-#     # zstd: 1                      # уровень сжатия zstd
-#     # tmpdir: /var/tmp/proxmox
-#     # script: /usr/local/bin/backup-hook.sh
-
-# ==============================================================================
-# REPLICATION  —  репликация VM/CT между нодами (Replication)
-# ==============================================================================
-# replications:
-#   - name: vm100-to-pve2
-#     resource_id: "100-0"           # формат: <vmid>-<job_id>, например 100-0
-#     target: pve2                   # целевая нода
-#     schedule: "*/15 * * * *"      # каждые 15 минут
-#     comment: "Replicate VM 100 to pve2"
-#     disable: false
-#     rate: 10.5                     # MB/s, максимальная скорость репликации
-#     type: local                    # local (единственный поддерживаемый тип)
-
-# ==============================================================================
-# ACME  —  DNS-плагины, аккаунты, сертификаты (Let's Encrypt / ZeroSSL)
-# ==============================================================================
-# acme:
-#
-#   # ── DNS-плагины (для challenge DNS-01) ────────────────────────────────────
-#   dns_plugins:
-#     - name: cloudflare
-#       plugin: cloudflare          # lego plugin name
-#       api: dns                    # тип API
-#       disable: false
-#       validation_delay: 30        # секунды ожидания перед проверкой DNS
-#       data:
-#         CF_DNS_API_TOKEN: "{{ env.CF_TOKEN }}"
-#         # CF_ZONE_API_TOKEN: "..."
-#     - name: route53
-#       plugin: route53
-#       api: dns
-#       data:
-#         AWS_ACCESS_KEY_ID: "{{ env.AWS_KEY_ID }}"
-#         AWS_SECRET_ACCESS_KEY: "{{ env.AWS_SECRET }}"
-#         AWS_REGION: eu-central-1
-#
-#   # ── ACME-аккаунты ─────────────────────────────────────────────────────────
-#   accounts:
-#     - name: letsencrypt
-#       contact: mailto:admin@example.com
-#       # directory: https://acme-v02.api.letsencrypt.org/directory  # default LE
-#       # tos: https://letsencrypt.org/documents/LE-SA-v1.3-September-21-2022.pdf
-#       # Для ZeroSSL с External Account Binding:
-#       # directory: https://acme.zerossl.com/v2/DV90
-#       # eab_kid: "kid-xxxx"
-#       # eab_hmac_key: "hmac-xxxx"
-#
-#   # ── ACME-сертификаты для нод ──────────────────────────────────────────────
-#   certificates:
-#     - name: pve-main
-#       node_name: pve
-#       account: letsencrypt         # ссылка на acme.accounts[].name
-#       force: false
-#       legacy: false                # false → acme.Certificate (v8+), true → acme.CertificateLegacy
-#       domains:
-#         - domain: pve.example.com
-#           plugin: cloudflare       # DNS-01 через плагин cloudflare (omit = HTTP-01)
-#           # alias: _acme-challenge.example.com  # alias для DNS validation
-#         - domain: pve2.example.com
-#           plugin: cloudflare
-#
-#   # ── Пользовательские сертификаты для нод (CertificateLegacy) ─────────────
-#   # Используется для загрузки уже готового TLS-сертификата на ноду.
-#   # node_certificates:
-#   #   - name: pve-custom
-#   #     node_name: pve
-#   #     certificate: "{{ load_yaml('certs/pve.crt') }}"  # PEM
-#   #     certificate_chain: "{{ load_yaml('certs/chain.crt') }}"
-#   #     private_key: "{{ env.PVE_PRIVATE_KEY }}"
-#   #     overwrite: true
-
-# ==============================================================================
-# CLUSTER MISC  —  опции кластера, HW-маппинги, метрики, OCI, APT, pool membership
-# ==============================================================================
-# cluster_misc:
-#
-#   # ── Глобальные опции кластера (singleton) ─────────────────────────────────
-#   options:
-#     description: "My Proxmox Cluster"
-#     email_from: admin@example.com
-#     keyboard: en-us
-#     language: en
-#     mac_prefix: "BC:24:11"
-#     max_workers: 5
-#     http_proxy: "http://proxy.example.com:3128"
-#     console: html5              # applet | html5 | vv | xtermjs
-#     migration_type: secure      # secure | unsecure
-#     migration_cidr: 10.0.0.0/8
-#     ha_shutdown_policy: conditional  # freeze | failover | conditional | migrate
-#     crs_ha: static              # static | basic
-#     crs_ha_rebalance_on_start: false
-#     bandwidth_limit_default: 0  # 0 = unlimited (KiB/s)
-#     bandwidth_limit_clone: 0
-#     bandwidth_limit_migration: 0
-#     bandwidth_limit_move: 0
-#     bandwidth_limit_restore: 0
-#     next_id:
-#       lower: 100
-#       upper: 999999999
-#     notify:
-#       ha_fencing_mode: always   # always | never
-#       ha_fencing_target: ""
-#       package_updates: auto     # auto | always | never
-#       package_updates_target: ""
-#       replication: always       # always | never
-#       replication_target: ""
-#
-#   # ── Маппинги PCI-устройств ────────────────────────────────────────────────
-#   hw_mapping_pci:
-#     - name: gpu-nvidia
-#       comment: "NVIDIA RTX 3090 passthrough"
-#       mediated_devices: false
-#       legacy: false             # false → Pci (v8+), true → PciLegacy
-#       maps:
-#         - id: "0000:01:00.0"   # PCI device ID на узле
-#           node: pve
-#           path: "0000:01:00.0"
-#           comment: "Primary GPU"
-#           iommu_group: 1
-#           subsystem_id: "10de:1e04"
-#
-#   # ── Маппинги USB-устройств ────────────────────────────────────────────────
-#   hw_mapping_usb:
-#     - name: yubi-key
-#       comment: "YubiKey security token"
-#       legacy: false             # false → Usb (v8+), true → UsbLegacy
-#       maps:
-#         - id: "1050:0407"      # vendor:product (USB device ID)
-#           node: pve
-#           comment: "YubiKey 5"
-#           # path: "1-1.2"      # опционально — порт (вместо ID-based mapping)
-#
-#   # ── Маппинги директорий ───────────────────────────────────────────────────
-#   hw_mapping_dir:
-#     - name: data-dir
-#       comment: "Shared data directory"
-#       legacy: false             # false → Dir (v8+), true → DirLegacy
-#       maps:
-#         - node: pve
-#           path: /mnt/data       # POSIX-путь на ноде
-#
-#   # ── Серверы метрик ────────────────────────────────────────────────────────
-#   metrics_servers:
-#     - name: influxdb-main
-#       type: influxdb            # graphite | influxdb | opentelemetry
-#       server: influxdb.example.com
-#       port: 8086
-#       disable: false
-#       mtu: 1500
-#       timeout: 1
-#       # influxdb-специфичные параметры:
-#       influx_bucket: proxmox
-#       influx_organization: myorg
-#       influx_token: "mytoken123"
-#       influx_db_proto: https    # https | http
-#       influx_verify: true
-#       influx_max_body_size: 25000000
-#       influx_api_path_prefix: ""
-#     - name: graphite-main
-#       type: graphite
-#       server: graphite.example.com
-#       port: 2003
-#       graphite_path: proxmox
-#       graphite_proto: tcp       # udp | tcp
-#
-#   # ── OCI-образы (rootfs контейнеров) ──────────────────────────────────────
-#   oci_images:
-#     - name: alpine-latest
-#       node_name: pve
-#       datastore_id: local
-#       reference: docker.io/library/alpine:latest
-#       # file_name: alpine-latest.tar.zst
-#       overwrite: true
-#       overwrite_unmanaged: false
-#       # upload_timeout: 600
-#
-#   # ── APT-репозитории на нодах ──────────────────────────────────────────────
-#   apt_repositories:
-#     - name: pve-no-subscription
-#       node: pve
-#       file_path: /etc/apt/sources.list.d/pve-install-repo.list
-#       index: 0               # 0-based индекс записи в файле
-#       enabled: true
-#     - name: ceph-no-subscription
-#       node: pve
-#       file_path: /etc/apt/sources.list.d/ceph.list
-#       index: 0
-#       enabled: false
-#
-#   # ── Членство в пулах ──────────────────────────────────────────────────────
-#   pool_memberships:
-#     - name: web01-in-webservers
-#       pool_id: webservers
-#       vm_id: 101
-#     - name: storage-nfs-in-webservers
-#       pool_id: webservers
-#       storage_id: nfs-iso
-
-# ==============================================================================
-# SDN  —  Software Defined Networking (опционально)
-# ==============================================================================
-{% if env.get('ENABLE_SDN') == 'true' %}
-sdn:
-  zones:
-    - name: myzone
-      type: simple           # simple | vlan | qinq | vxlan | evpn
-      comment: "Main SDN zone"
-      bridge: vmbr0
-      mtu: 1500
-      # nodes: [pve1, pve2]  # пусто = все ноды
-  vnets:
-    - name: myvnet
-      zone: myzone
-      comment: "Production vnet"
-      # tag: 100             # VLAN tag
-      # vlan_aware: false
-  subnets:
-    - cidr: 10.100.0.0/24
-      vnet: myvnet
-      gateway: 10.100.0.1
-      # snat: false
-
-  # ── SDN Applier — применяет конфигурацию SDN после изменений (EXPERIMENTAL)
-  # applier:
-  #   on_create: true    # применить при создании (default: true)
-  #   on_destroy: true   # применить при удалении (default: true)
-  #   legacy: false      # true → ApplierLegacy (deprecated)
-
-  # ── SDN Fabrics — автоматическая маршрутизация между узлами кластера ──────
-  # fabric_openfabric:
-  #   - name: fabric1              # resource_id
-  #     ip_prefix: 10.200.0.0/24  # IPv4 prefix для fabric
-  #     ip6_prefix: fd00::/64     # IPv6 prefix (опционально)
-  #     csnp_interval: 10         # интервал CSNP (опционально)
-  #     hello_interval: 1         # интервал hello (опционально)
-  #     legacy: false
-  #
-  # fabric_ospf:
-  #   - name: ospf1                # resource_id
-  #     area: 0.0.0.0              # OSPF area (IPv4 или 32-bit число)
-  #     ip_prefix: 10.201.0.0/24  # IPv4 prefix для fabric
-  #     legacy: false
-
-  # ── SDN Fabric Nodes — узлы привязанные к fabric ─────────────────────────
-  # fabric_node_openfabric:
-  #   - fabric_id: fabric1         # ссылка на fabric_openfabric[].name
-  #     node_id: pve1              # имя узла Proxmox
-  #     interface_names: [eth1]    # сетевые интерфейсы узла
-  #     ip: 10.200.0.1             # IPv4 адрес узла (опционально)
-  #     ip6: fd00::1               # IPv6 адрес узла (опционально)
-  #     legacy: false
-  #   - fabric_id: fabric1
-  #     node_id: pve2
-  #     interface_names: [eth1]
-  #     ip: 10.200.0.2
-  #
-  # fabric_node_ospf:
-  #   - fabric_id: ospf1           # ссылка на fabric_ospf[].name
-  #     node_id: pve1
-  #     interface_names: [eth1]
-  #     ip: 10.201.0.1             # IPv4 адрес узла (обязательно для OSPF)
-  #     legacy: false
-{% endif %}
-
-# ==============================================================================
-# VMS  —  виртуальные машины (QEMU/KVM)
-# ==============================================================================
-# Шаблонные VM (template: true) создаются первыми.
-# VM с clone.vm_id, указывающим на шаблон из этого же инвентаря,
-# автоматически получают depends_on.
-#
-# Обязательные поля: name, vmid, node, networks (минимум один интерфейс).
-
+# ── Виртуальные машины ───────────────────────────────────────────────────────────────────────────
 vms:
+  # Шаблон из облачного образа.
+  - name: debian-13                             # обязательно; имя машины и ресурса Pulumi
+    vmid: 9000                                  # обязательно, уникален в кластере
+    node: {{ node }}                            # обязательно
+    template: true
+    networks:                                   # обязательно; порядок: net0, net1, …
+      - bridge: vmbr0
+    disks:                                      # порядок: scsi0, scsi1, …
+      - size: 10
+        datastore: local-lvm
+        import_from: local:import/debian-13.qcow2   # файл из downloads или uploads
 
-  # ── Пример 1: VM с импортом диска (UEFI, без cloud-init) ────────────────────
-  - name: myvm.example.com               # Pulumi logical name = имя VM в Proxmox
-    vmid: 101                            # VMID (уникальный в кластере)
-    node: {{ proxmox_node }}             # имя ноды Proxmox
-    bios: ovmf                           # seabios | ovmf (UEFI)
-    machine: "q35"                       # q35 | i440fx
-    on_boot: true
-    started: true
-    tags: ["pulumi"]
+  # Клон шаблона с cloud-init. Клон ждёт шаблон, файлы, хранилища и сети из этого же инвентаря.
+  - name: web1
+    vmid: 101
+    node: {{ node }}
+    clone:
+      vm_id: 9000                               # обязательно
+      full: true                                # полная копия — по умолчанию; false — связанная
+      node_name: {{ node }}                     # узел шаблона, если он на другом узле
+      datastore_id: local-lvm
+      retries: 3
     networks:
       - bridge: vmbr0
-    cpu:
-      cores: 2
-      type: host
-    memory:
-      dedicated: 2048
-    disks:
-      - size: 20
+    disks:                                      # диск шаблона, увеличенный до 40 ГБ
+      - size: 40
         datastore: local-lvm
-        import_from: local:import/disk.qcow2
-        discard: "on"
-        ssd: true
-    efi_disk:
+    initialization:                             # cloud-init
+      type: nocloud                             # nocloud | configdrive2 | opennebula
+      datastore: local-lvm                      # по умолчанию хранилище первого диска
+      interface: ide2
+      file_format: raw                          # raw | qcow2 | vmdk
+      upgrade: false                            # обновить пакеты при первом запуске, только root@pam
+      dns:
+        servers: [1.1.1.1, 8.8.8.8]
+        domain: example.lan
+      ip_configs:                               # по одному на сетевой интерфейс
+        - ipv4:
+            address: 10.0.0.101/24              # или dhcp
+            gateway: 10.0.0.1
+          ipv6:
+            address: fd00::101/64
+            gateway: fd00::1
+      user_account:
+        username: admin
+        password: {{ env.VM_PASSWORD | tojson }}
+        keys:
+          - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLE admin@example.lan
+    ha:                                         # управление через HA
+      enabled: true
+      state: started                            # started | stopped | disabled | ignored
+      max_restart: 2
+      max_relocate: 1
+      failback: true                            # возвращаться на предпочтительный узел
+      auto_rebalance: true                      # участвовать в балансировке, Proxmox VE 9.2+
+      comment: Web server
+
+  # Остальные поля машины.
+  - name: full
+    vmid: 102
+    node: {{ node }}
+    description: |-
+      Текст на странице машины, можно в несколько строк
+    tags: [prod, web]                           # по умолчанию [pulumi]
+    pool_id: production
+    protect: false                              # true — инструмент откажется удалять машину
+    protection: false                           # то же, но запрещает сам Proxmox
+    # started, on_boot и startup принимают ещё и keep: не менять то, что настроено в Proxmox.
+    started: keep                               # true | false | keep
+    on_boot: true                               # запускать вместе с узлом
+    startup:
+      order: 2
+      up_delay: 30                              # секунд до запуска следующей
+      down_delay: 60
+
+    bios: ovmf                                  # seabios — по умолчанию | ovmf (UEFI)
+    machine: q35                                # pc | q35
+    efi_disk:                                   # нужен для ovmf
       datastore_id: local-lvm
-      pre_enrolled_keys: false
-    boot_orders: [scsi0]
+      type: 4m                                  # 2m | 4m
+      pre_enrolled_keys: false                  # ключи Secure Boot
+      file_format: raw
+    tpm_state:
+      datastore_id: local-lvm
+      version: v2.0                             # v1.2 | v2.0
+    operating_system:
+      type: l26                                 # l26 | win11 | win10 | other | …
+    boot_orders: [scsi0, net0]
 
-  # ── Пример 2: клон шаблона с cloud-init и статическим IP ────────────────────
-  # - name: web01.example.com
-  #   vmid: 201
-  #   node: {{ proxmox_node }}
-  #   tags: ["pulumi", "web"]
-  #   on_boot: true
-  #   started: true
-  #   networks:
-  #     - bridge: vmbr0
-  #       vlan_id: 100
-  #   cpu:
-  #     cores: 2
-  #     type: host
-  #   memory:
-  #     dedicated: 2048
-  #     floating: 1024                   # balloon min
-  #   clone:
-  #     vm_id: 9000                      # VMID шаблона
-  #     datastore_id: local-zfs
-  #     full: true
-  #   initialization:
-  #     type: nocloud
-  #     dns:
-  #       servers: [1.1.1.1, 8.8.8.8]
-  #       domain: example.lan
-  #     ip_configs:
-  #       - ipv4:
-  #           address: 10.0.0.10/24
-  #           gateway: 10.0.0.1
+    cpu:
+      cores: 4                                  # по умолчанию 2
+      type: host                                # по умолчанию host; x86-64-v2-AES и другие
+      sockets: 1
+      architecture: x86_64                      # x86_64 | aarch64, меняет только root@pam
+      affinity: 0-3                             # ядра узла, меняет только root@pam
+      flags: [+aes]
+      hotplugged: 2                             # сколько vCPU включено сразу
+      limit: 3.5                                # не больше стольких ядер узла, 0 — без предела
+      units: 100                                # вес относительно других машин
+      numa: true
+    memory:                                     # МБ
+      dedicated: 4096                           # по умолчанию 2048
+      floating: 2048                            # минимум при баллонинге, 0 — выключен
+      shared: 0
+      hugepages: any                            # 2 | 1024 | any
+      keep_hugepages: false
+    numas:
+      - device: numa0                           # обязательно
+        cpus: 0-3                               # обязательно
+        memory: 4096                            # обязательно
+        hostnodes: "0"
+        policy: bind                            # preferred | bind | interleave
 
-  # ── Полный справочник всех параметров VM ─────────────────────────────────────
-  # - name: full-reference.example.com
-  #   vmid: 999
-  #   node: {{ proxmox_node }}
-  #
-  #   # ── Идентификация и жизненный цикл ──────────────────────────────────────
-  #   tags: ["pulumi", "env:prod"]        # произвольные теги
-  #   template: false                     # true = создать как шаблон (шаблоны идут первыми)
-  #   started: true                       # true = запустить; false = создать выключенной; keep = не трогать состояние (ignore_changes)
-  #   on_boot: true                       # автозапуск при старте гипервизора
-  #   protection: false                   # защита от удаления через UI/API
-  #   pool_id: production                 # добавить в пул
-  #   reboot: false                       # перезагрузить после apply изменений
-  #   reboot_after_update: false          # перезагрузить после online-обновления параметров
-  #   migrate: false                      # выполнить live-миграцию при изменении node
-  #   stop_on_destroy: true               # выключить перед удалением
-  #   purge_on_destroy: false             # удалить из списка задач и снапшоты
-  #   delete_unreferenced_disks_on_destroy: false
-  #   hook_script_file_id: local:snippets/hook.sh   # скрипт-хук (snippets)
-  #
-  #   # ── Железо и BIOS ────────────────────────────────────────────────────────
-  #   bios: seabios                       # seabios | ovmf (для UEFI нужен efi_disk)
-  #   machine: "q35"                      # q35 (рекомендуется) | i440fx
-  #   acpi: true                          # ACPI
-  #   tablet_device: true                 # USB-tablet (выравнивание указателя VNC)
-  #   keyboard_layout: "en-us"           # раскладка клавиатуры
-  #   operating_system:
-  #     type: l26                         # l26 | win11 | win10 | win81 | win8 | win7 |
-  #                                       # wxp | w2k3 | w2k8 | w2k | solaris | other
-  #   scsi_hardware: virtio-scsi-pci      # virtio-scsi-pci | virtio-scsi-single |
-  #                                       # lsi | lsi53c810 | lsi53c895a | megasas
-  #   hotplug: "network,disk,usb"        # что разрешено hot-plug (пустая строка — всё запрещено)
-  #   kvm_arguments: ""                   # дополнительные аргументы QEMU
-  #
-  #   # ── CPU ──────────────────────────────────────────────────────────────────
-  #   cpu:
-  #     cores: 4                          # ядер на сокет (по умолчанию 2)
-  #     sockets: 1                        # количество сокетов
-  #     type: host                        # host | kvm64 | kvm32 | x86-64-v2-AES |
-  #                                       # Cascadelake-Server | EPYC | ... (qemu cpu names)
-  #     architecture: x86_64             # x86_64 | aarch64
-  #     affinity: "0-3"                  # CPU pinning: "0,2,4" или "0-3"
-  #     limit: 0                          # лимит CPU (% × sockets × cores), 0 = нет
-  #     units: "1024"                     # относительный вес (64–500000)
-  #     hotplugged: 0                     # дополнительные ядра для hot-plug
-  #     flags: "+aes;+pdpe1gb"           # флаги CPU через ";"
-  #     numa: false                       # включить NUMA-топологию
-  #
-  #   # ── Память ───────────────────────────────────────────────────────────────
-  #   memory:
-  #     dedicated: 4096                   # RAM, МБ (по умолчанию 2048)
-  #     floating: 1024                    # balloon min, МБ (включает balloon driver)
-  #     shared: 0                         # shared memory для ivshmem, МБ
-  #     hugepages: false                  # использовать 1 GiB hugepages
-  #     keep_hugepages: false             # сохранять hugepages после остановки VM
-  #
-  #   # ── QEMU Agent ───────────────────────────────────────────────────────────
-  #   agent:
-  #     enabled: true                     # по умолчанию true
-  #     trim: true                        # fstrim при каждом бэкапе
-  #     type: virtio                      # virtio | isa
-  #     timeout: 30                       # секунд ожидания ответа агента
-  #     wait_for_ip: false                # ждать IP от агента после старта
-  #
-  #   # ── Сетевые интерфейсы ────────────────────────────────────────────────────
-  #   # Порядок совпадает с net0, net1, net2, ... в Proxmox
-  #   networks:
-  #     - bridge: vmbr0                   # имя Linux-бриджа (обязательно)
-  #       model: virtio                   # virtio | e1000 | e1000e | rtl8139 | vmxnet3
-  #       vlan_id: 100                    # VLAN tag (1–4094)
-  #       mac_address: "52:54:00:12:34:56"
-  #       firewall: false                 # применять firewall-правила этого интерфейса
-  #       mtu: 1500                       # MTU (только для virtio; 1 = унаследовать от бриджа)
-  #       queues: 1                       # очереди virtio (1–64)
-  #       rate_limit: 125.0              # MB/s (125 MB/s ≈ 1 Gbps)
-  #       trunks: [10, 20, 30]           # VLAN trunk (нужен VLAN-aware бридж)
-  #       enabled: true
-  #       disconnected: false
-  #
-  #   # ── Диски ────────────────────────────────────────────────────────────────
-  #   # Нумерация: scsi0, scsi1, scsi2, ... (порядок в списке)
-  #   disks:
-  #     - size: 50                        # размер в ГБ (обязательно)
-  #       datastore: local-lvm            # хранилище (обязательно)
-  #       discard: "on"                   # "on" | "ignore" (по умолчанию "on")
-  #       ssd: true                       # SSD-эмуляция
-  #       cache: none                     # none | writeback | writethrough |
-  #                                       # directsync | unsafe
-  #       aio: io_uring                   # io_uring | native | threads
-  #       backup: true                    # включать в бэкап
-  #       iothread: false                 # выделенный I/O-поток (virtio-scsi-single)
-  #       replicate: true                 # включать в задание репликации
-  #       file_format: raw                # raw | qcow2 | vmdk
-  #       file_id: "local:iso/disk.img"  # уже загруженный файл (вместо пустого диска)
-  #       import_from: "local:import/disk.qcow2"  # импорт из образа (content_type: import)
-  #       path_in_datastore: ""          # явный путь (только для чтения из state)
-  #       serial: "deadbeef"             # серийный номер диска (до 20 символов)
-  #       speed:                          # I/O ограничения (все поля опциональны)
-  #         read: 200                     # макс. скорость чтения, MB/s
-  #         read_burstable: 400          # пиковая скорость чтения, MB/s
-  #         write: 100                   # макс. скорость записи, MB/s
-  #         write_burstable: 200
-  #         iops_read: 5000              # макс. IOPS чтения
-  #         iops_read_burstable: 10000
-  #         iops_write: 2000             # макс. IOPS записи
-  #         iops_write_burstable: 4000
-  #
-  #   # ── EFI диск (обязателен при bios: ovmf) ─────────────────────────────────
-  #   efi_disk:
-  #     datastore_id: local-lvm          # хранилище (обязательно)
-  #     pre_enrolled_keys: false         # true = включить Secure Boot с ключами Microsoft
-  #     type: "4m"                       # 2m | 4m (4m рекомендуется для новых ОС)
-  #     file_format: raw                 # raw | qcow2
-  #
-  #   # ── TPM 2.0 (требует bios: ovmf + machine: q35) ───────────────────────────
-  #   tpm_state:
-  #     datastore_id: local-lvm
-  #     version: "v2.0"                  # v1.2 | v2.0
-  #
-  #   # ── CD/DVD привод ─────────────────────────────────────────────────────────
-  #   cdrom:
-  #     enabled: true
-  #     interface: ide3                  # ide0–ide3 (ide2 занят cloud-init если есть)
-  #     file_id: "local:iso/ubuntu.iso" # если не задан — пустой лоток
-  #
-  #   # ── Порядок загрузки ─────────────────────────────────────────────────────
-  #   boot_orders: [scsi0, net0]        # scsiN | sataN | virtioN | ideN | netN
-  #
-  #   # ── Автозапуск и порядок остановки ───────────────────────────────────────
-  #   startup:
-  #     order: 1                         # порядок запуска (1 = первый, меньше = раньше)
-  #     up_delay: 30                     # сек ожидать после запуска VM перед следующей
-  #     down_delay: 60                   # сек ожидать при остановке кластера
-  #
-  #   # ── Клонирование ─────────────────────────────────────────────────────────
-  #   # Если задан clone: — VM создаётся клонированием шаблона.
-  #   # Остальные параметры (cpu/memory/disks/networks) применяются поверх.
-  #   clone:
-  #     vm_id: 9000                      # VMID шаблона (обязательно)
-  #     node_name: {{ proxmox_node }}    # нода шаблона (если отличается от node)
-  #     datastore_id: local-zfs         # куда клонировать диски
-  #     full: true                       # true = полный клон; false = linked clone
-  #     retries: 3                       # повторных попыток при ошибке API
-  #
-  #   # ── Cloud-init ────────────────────────────────────────────────────────────
-  #   # Создаёт cloud-init ISO на интерфейсе ide2 (или interface:).
-  #   # Для использования VM должна поддерживать cloud-init (nocloud или configdrive2).
-  #   initialization:
-  #     type: nocloud                    # nocloud | configdrive2
-  #     interface: ide2                  # интерфейс cloud-init drive (не менять без причины)
-  #     file_format: raw                 # raw | qcow2
-  #     user_data_file_id: local:snippets/cloud-init.yaml
-  #     vendor_data_file_id: local:snippets/vendor.yaml
-  #     meta_data_file_id: local:snippets/meta.yaml
-  #     network_data_file_id: local:snippets/network.yaml
-  #     dns:
-  #       servers: [1.1.1.1, 8.8.8.8]
-  #       domain: example.lan
-  #     ip_configs:
-  #       - ipv4:
-  #           address: 10.0.0.10/24
-  #           gateway: 10.0.0.1
-  #         ipv6:
-  #           address: "fd00::10/64"
-  #           gateway: "fd00::1"
-  #
-  #   # ── High Availability ────────────────────────────────────────────────────
-  #   # Имя group должно совпадать с ha_groups[].name
-  #   ha:
-  #     enabled: true
-  #     group: critical                  # HA-группа из ha_groups (если не задан — без группы)
-  #     state: started                   # started | stopped | disabled
-  #     max_restart: 2
-  #     max_relocate: 1
-  #     comment: "Critical production VM"
-  #
-  #   # ── VGA / дисплей ────────────────────────────────────────────────────────
-  #   vga:
-  #     type: std                        # std | cirrus | vmware | qxl | qxl4 |
-  #                                      # serial0 | serial1 | serial2 | serial3 |
-  #                                      # virtio | virtio-gl | none
-  #     memory: 16                       # видеопамять, МБ
-  #     clipboard: vnc                   # vnc (только для spice/qxl)
-  #
-  #   # ── PCI passthrough ──────────────────────────────────────────────────────
-  #   # Требует: machine: q35, vIOMMU включён на ноде
-  #   hostpcis:
-  #     - device: hostpci0               # слот: hostpci0, hostpci1, ...
-  #       id: "0000:01:00.0"             # PCI ID устройства (вместо mapping)
-  #       mapping: gpu-nvidia            # имя из hw_mapping_pci (вместо id)
-  #       pcie: true                     # PCIe (рекомендуется для q35)
-  #       mdev: "nvidia-222"            # mediated device type (для vGPU)
-  #       rombar: true                   # использовать ROM BAR
-  #       rom_file: ""                   # путь к ROM файлу
-  #       xvga: false                    # основной GPU (отключает эмулированный VGA)
-  #
-  #   # ── USB passthrough ───────────────────────────────────────────────────────
-  #   usbs:
-  #     - host: "1050:0407"             # vendor:product (перебор по ID)
-  #       mapping: yubi-key             # имя из hw_mapping_usb (вместо host)
-  #       usb3: true                    # true = USB 3.0; false = USB 2.0
-  #
-  #   # ── VirtioFS (shared filesystem через mapped директорию) ─────────────────
-  #   # Требует: machine: q35 + virtiofsd на ноде
-  #   virtiofs:
-  #     - mapping: data-dir             # имя из hw_mapping_dir (обязательно)
-  #       cache: auto                   # auto | always | never | metadata
-  #       direct_io: false
-  #       expose_acl: false
-  #       expose_xattr: false
-  #
-  #   # ── Последовательные порты ────────────────────────────────────────────────
-  #   serial_devices:
-  #     - device: socket                # socket (pty через Proxmox) | /dev/ttyS0 | ...
-  #
-  #   # ── NUMA ─────────────────────────────────────────────────────────────────
-  #   # Активировать при cpu.numa: true
-  #   numas:
-  #     - device: numa0
-  #       cpus: "0-3"                   # ядра хоста (диапазон или список)
-  #       memory: 4096                  # МБ
-  #       hostnodes: "0"                # NUMA-нода хоста
-  #       policy: bind                  # bind | interleave | preferred
-  #
-  #   # ── RNG (генератор случайных чисел) ──────────────────────────────────────
-  #   rngs:
-  #     - source: /dev/urandom          # /dev/urandom | /dev/random | /dev/hwrng
-  #       max_bytes: 1024               # байт за period (0 = без ограничений)
-  #       period: 1000                  # мс между выдачами
-  #
-  #   # ── Аудио ────────────────────────────────────────────────────────────────
-  #   audio_device:
-  #     driver: spice                   # spice | none
-  #     device: intel-hda               # AC97 | intel-hda | ich9-intel-hda
-  #     enabled: true
-  #
-  #   # ── Watchdog ─────────────────────────────────────────────────────────────
-  #   watchdog:
-  #     model: i6300esb                 # i6300esb | ib700
-  #     action: reset                   # reset | shutdown | poweroff | pause | debug | none
-  #     enabled: true
-  #
-  #   # ── SMBIOS / DMI info ────────────────────────────────────────────────────
-  #   smbios:
-  #     manufacturer: "Acme Corp"
-  #     product: "MyVM"
-  #     version: "1.0"
-  #     serial: "SN0001"
-  #     sku: "SKU-001"
-  #     family: "Server"
-  #     uuid: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-  #
-  #   # ── AMD SEV (Secure Encrypted Virtualization) ─────────────────────────────
-  #   # Требует процессор AMD EPYC (Genoa/Milan) и поддержку в ядре
-  #   amd_sev:
-  #     type: std                       # std | es | snp
-  #     allow_smt: false
-  #     kernel_hashes: false
-  #     no_debug: false
-  #     no_key_sharing: false
-  #
-  #   # ── Таймауты (в секундах) ─────────────────────────────────────────────────
-  #   timeout_create: 1800
-  #   timeout_clone: 1800
-  #   timeout_start_vm: 300
-  #   timeout_stop_vm: 300
-  #   timeout_shutdown_vm: 300
-  #   timeout_reboot: 300
-  #   timeout_migrate: 1800
-  #   timeout_move_disk: 1800
+    disks:
+      - size: 50                                # обязательно, ГБ; уменьшить нельзя
+        datastore: local-lvm                    # обязательно
+        interface: scsi0                        # scsiN | virtioN | sataN; по умолчанию по порядку
+        file_id: local:iso/disk.img             # образ из хранилища; для qcow2 — import_from
+        file_format: raw                        # raw | qcow2 | vmdk
+        discard: "on"                           # on — по умолчанию | ignore; кавычки обязательны
+        ssd: true
+        cache: none                             # none | directsync | writethrough | writeback | unsafe
+        aio: io_uring                           # io_uring | native | threads
+        iothread: true                          # нужен scsi_hardware: virtio-scsi-single
+        queues: 4
+        backup: true
+        replicate: true
+        serial: disk-0001
+        speed:                                  # МБ/с и операций в секунду
+          read: 200
+          read_burstable: 400
+          write: 100
+          write_burstable: 200
+          iops_read: 5000
+          iops_read_burstable: 10000
+          iops_write: 2000
+          iops_write_burstable: 4000
+      - size: 1
+        datastore: local-lvm
+        interface: virtio1
+        path_in_datastore: vm-900-disk-0        # уже существующий том
+    scsi_hardware: virtio-scsi-single           # virtio-scsi-pci — по умолчанию | …
+    cdrom:                                      # по умолчанию пустой привод на ide0
+      file_id: local:iso/debian-13.iso          # none — пустой, cdrom — привод узла
+      interface: ide0
+      # enabled: true                           # устарело, ни на что не влияет
 
-# ==============================================================================
-# CONTAINERS  —  LXC-контейнеры
-# ==============================================================================
-# Сетевые интерфейсы именуются eth0, eth1, ... (auto) или задаются явно (name:).
+    networks:
+      - bridge: vmbr0                           # обязательно; мост или vnet из SDN
+        model: virtio                           # virtio — по умолчанию | e1000e | vmxnet3 | …
+        vlan_id: 100
+        mac_address: BC:24:11:00:00:01
+        firewall: true                          # по умолчанию true
+        disconnected: false                     # «кабель» отключён
+        mtu: 1500                               # 1 — как у моста
+        queues: 4
+        rate_limit: 125                         # МБ/с
+      - bridge: vmbr1
+        trunks: [10, 20, 30]                    # теги VLAN, которые видит машина
+        enabled: false                          # номер занят, интерфейса нет
 
-# containers:
-#   - name: proxy01
-#     vmid: 201
-#     node: {{ proxmox_node }}
-#     networks:
-#       - bridge: vmbr0
-#         # name: eth0       # авто, если не задан
-#         # firewall: true
-#         # rate_limit: 10.0 # MB/s (в отличие от VM — мегабайты/с)
-#         # vlan_id: 100
-#         # mac_address: "52:54:00:ab:cd:ef"
-#     # initialization:
-#     #   hostname: proxy01.example.lan   # по умолчанию — spec.name
-#     #   ip_configs:
-#     #     - ipv4:
-#     #         address: 10.0.0.20/24
-#     #         gateway: 10.0.0.1
-#     #   dns:
-#     #     servers: [1.1.1.1, 8.8.8.8]
-#     #     domain: example.lan
-#     operating_system:
-#       template_file_id: "local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst"
-#       type: ubuntu         # ubuntu | debian | alpine | centos | fedora | ...
-#     # clone:
-#     #   vm_id: 9100        # VMID контейнера-источника
-#     #   datastore_id: local-zfs
-#     # cpu:
-#     #   cores: 2
-#     # memory:
-#     #   dedicated: 1024
-#     #   swap: 256
-#     # disk:
-#     #   size: 10
-#     #   datastore: local-zfs
-#     # mount_points:
-#     #   - path: /data
-#     #     volume: local-zfs:subvol-201-disk-1
-#     #     size: "50G"
-#     #     backup: true
-#     # features:
-#     #   nesting: true
-#     # unprivileged: true
-#     # start_on_boot: true
-#     # pool_id: production
-#     # protection: false
-#     # tags: ["pulumi", "lxc"]
+    agent:                                      # QEMU guest agent
+      enabled: true                             # по умолчанию true; поставьте false, если агента
+                                                # в системе нет: иначе запуск ждёт ответа
+      type: virtio                              # virtio | isa
+      trim: true
+      timeout: 10s                              # сколько ждать агента, по умолчанию 10s
+      wait_for_ip:                              # каких адресов ждать после запуска
+        ipv4: true
+        ipv6: false
+        cidrs: [10.0.0.0/8]
+        interfaces: ["eth[0-9]+"]
+        disabled: false                         # true — не ждать адресов совсем
+    initialization:                             # cloud-init из своих файлов
+      user_data_file_id: local:snippets/user-data.yaml
+      vendor_data_file_id: local:snippets/vendor-data.yaml
+      network_data_file_id: local:snippets/network-config.yaml
+      meta_data_file_id: local:snippets/meta-data.yaml
+
+    vga:
+      type: std                                 # std | virtio | qxl | serial0 | none | …
+      memory: 16
+      clipboard: vnc
+    serial_devices:
+      - device: socket
+    audio_device:
+      driver: spice                             # spice | none
+      device: intel-hda                         # AC97 | ich9-intel-hda | intel-hda
+      enabled: true
+    keyboard_layout: en-us
+    tablet_device: true
+    hostpcis:                                   # проброс PCI: либо mapping, либо id
+      - device: hostpci0
+        mapping: gpu                            # из cluster_misc.hw_mapping_pci
+        mdev: nvidia-222
+        pcie: true
+        rombar: true
+        rom_file: vbios.bin
+        xvga: false
+      - device: hostpci1
+        id: "0000:02:00.0"                      # только при входе root@pam по паролю
+    usbs:                                       # проброс USB: либо mapping, либо host
+      - mapping: token
+      - host: 1050:0407                         # или spice
+        usb3: true
+    virtiofs:                                   # каталог узла внутри машины
+      - mapping: shared                         # из cluster_misc.hw_mapping_dir
+        cache: auto                             # auto | always | metadata | never
+        direct_io: false
+        expose_acl: false
+        expose_xattr: false
+    rngs:                                       # генератор случайных чисел, только root@pam
+      - source: /dev/urandom                    # /dev/urandom | /dev/random | /dev/hwrng
+        max_bytes: 1024
+        period: 1000
+    watchdog:
+      enabled: true
+      model: i6300esb                           # i6300esb | ib700
+      action: reset                             # reset | shutdown | poweroff | pause | debug | none
+    smbios:
+      manufacturer: Example
+      product: VM
+      version: "1"
+      serial: SN-0001
+      sku: SKU-0001
+      family: Servers
+      uuid: 3f2b1c9e-0a64-4d2b-9d53-0f6c2f7f1a10
+    amd_sev:                                    # шифрование памяти на AMD EPYC
+      type: std                                 # std | es | snp
+      allow_smt: true
+      kernel_hashes: false
+      no_debug: true
+      no_key_sharing: true
+    acpi: true
+    hotplug: network,disk,usb                   # "0" — выключить
+    kvm_arguments: -no-user-config              # только root@pam
+    hook_script_file_id: local:snippets/hook.sh   # токену недоступно, см. provider.ssh.root_ticket
+
+    migrate: true                               # при смене node переносить, а не создавать заново
+    reboot: false                               # перезагрузить после создания
+    reboot_after_update: true                   # перезагружать, если изменение не применить на ходу
+    stop_on_destroy: true                       # перед удалением выключать сразу, а не ждать систему
+    purge_on_destroy: true                      # убрать из заданий резервного копирования
+    delete_unreferenced_disks_on_destroy: true
+    timeout_create: 1800                        # секунды
+    timeout_clone: 1800
+    timeout_start_vm: 1800
+    timeout_stop_vm: 300
+    timeout_shutdown_vm: 1800
+    timeout_reboot: 1800
+    timeout_migrate: 1800
+    # timeout_move_disk: 1800                 # устарело
+
+# Клоны, которые сохраняют настройки исходной машины: задаются только поля ниже.
+cloned_vms:
+  - name: runner1                               # обязательно
+    vmid: 150                                   # без него номер выберет Proxmox
+    node: {{ node }}                            # обязательно
+    clone:
+      source_vm_id: 9000                        # обязательно
+      source_node_name: {{ node }}
+      full: true
+      target_datastore: local-lvm
+      target_format: raw                        # raw | qcow2 | vmdk
+      snapshot_name: clean
+      pool_id: production
+      bandwidth_limit: 100                      # МБ/с
+      retries: 3
+    description: Build runner
+    tags: [ci]
+    started: true                               # true | false | keep
+    protect: false
+    stop_on_destroy: true
+    purge_on_destroy: true
+    delete_unreferenced_disks_on_destroy: true
+
+# ── Контейнеры LXC ───────────────────────────────────────────────────────────────────────────────
+containers:
+  - name: proxy1                                # обязательно; имя ресурса и hostname
+    vmid: 201                                   # обязательно
+    node: {{ node }}                            # обязательно
+    operating_system:                           # обязательно, если нет clone
+      template_file_id: local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst
+      type: debian                              # debian | ubuntu | alpine | unmanaged | …
+    unprivileged: true                          # изменение пересоздаёт контейнер
+    networks:                                   # обязательно
+      - bridge: vmbr0                           # обязательно
+        name: eth0                              # по умолчанию eth0, eth1, …
+        vlan_id: 100
+        mac_address: BC:24:11:00:00:02
+        firewall: true                          # по умолчанию true
+        enabled: true
+        host_managed: false                     # DHCP выполняет узел, а не контейнер
+        mtu: 1500
+        rate_limit: 125                         # МБ/с
+    cpu:
+      cores: 2                                  # по умолчанию 1
+      architecture: amd64
+      limit: 1.5
+      units: 100
+    memory:                                     # МБ
+      dedicated: 1024                           # по умолчанию 512
+      swap: 512
+    disk:
+      size: 8                                   # ГБ, по умолчанию 4
+      datastore: local-lvm                      # по умолчанию local
+      acl: true
+      quota: false
+      replicate: true
+      mount_options: [noatime]
+    mount_points:
+      - path: /data                             # обязательно, путь внутри контейнера
+        volume: local-lvm                       # обязательно: хранилище — создать новый том,
+                                                # каталог узла (/srv/data) — подключить его
+        size: 50G
+        backup: true
+        replicate: true
+        acl: true
+        quota: false
+        read_only: false
+        shared: false                           # каталог есть на всех узлах
+        mount_options: [noatime]
+    initialization:
+      hostname: proxy1                          # по умолчанию name
+      entrypoint: /sbin/init                    # для контейнеров из OCI-образов
+      dns:
+        servers: [1.1.1.1]
+        domain: example.lan
+      ip_configs:                               # по одному на интерфейс, как у машины
+        - ipv4:
+            address: 10.0.0.201/24
+            gateway: 10.0.0.1
+      user_account:                             # только root
+        password: {{ env.CONTAINER_PASSWORD | tojson }}
+        keys:
+          - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLE admin@example.lan
+    features:                                   # всё, кроме nesting, — только root@pam
+      nesting: true
+      keyctl: false
+      fuse: false
+      mknod: false
+      mounts: [nfs]                             # nfs | cifs
+    console:
+      enabled: true
+      type: tty                                 # tty | console | shell
+      tty_count: 2
+    device_passthroughs:
+      - path: /dev/ttyUSB0                      # обязательно
+        mode: "0660"
+        uid: 0
+        gid: 20
+        deny_write: false
+    idmaps:                                     # записывается по SSH
+      - type: uid                               # uid | gid
+        container_id: 0
+        host_id: 100000
+        size: 65536
+    environment_variables:
+      TZ: Europe/Moscow
+    description: Reverse proxy
+    tags: [proxy]
+    pool_id: production
+    started: true                               # true | false | keep
+    start_on_boot: true                         # true | false | keep
+    startup: keep                               # как у машины, или keep
+    template: false
+    protect: false
+    protection: false
+    ha:                                         # как у машины
+      state: started
+    wait_for_ip:
+      ipv4: true
+      ipv6: false
+      cidrs: [10.0.0.0/8]
+      interfaces: [eth0]
+      timeout: 5m
+    hook_script_file_id: local:snippets/hook.sh
+    migrate: true
+    purge_on_destroy: true
+    delete_unreferenced_disks_on_destroy: true
+    timeout_create: 1800                        # секунды
+    timeout_clone: 1800
+    timeout_update: 1800
+    timeout_migrate: 1800
+    timeout_delete: 60
+    # timeout_start: 300                        # устарело, действуют timeout_create и timeout_clone
+
+  - name: proxy2                                # клон контейнера
+    vmid: 202
+    node: {{ node }}
+    clone:
+      vm_id: 201                                # обязательно
+      node_name: {{ node }}
+      datastore_id: local-lvm
+      full: true
+    networks:
+      - bridge: vmbr0
+
+# ── Файлы ────────────────────────────────────────────────────────────────────────────────────────
+# Узел скачивает файл сам.
+downloads:
+  - name: debian-13                             # обязательно
+    node: {{ node }}                            # обязательно
+    datastore: local                            # обязательно
+    url: https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
+    filename: debian-13.qcow2                   # обязательно
+    content_type: import                        # iso — по умолчанию | import | vztmpl; тип должен
+                                                # быть разрешён в настройках хранилища
+    overwrite: false                            # true — скачать снова, если размер на сайте
+                                                # изменился; так по умолчанию
+    overwrite_unmanaged: true                   # заменить файл, который уже лежал в хранилище
+    upload_timeout: 600                         # секунды
+    verify: true                                # проверять сертификат сайта
+  - name: tools
+    node: {{ node }}
+    datastore: local
+    url: https://example.com/tools.iso.gz
+    filename: tools.iso
+    checksum: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+    checksum_algorithm: sha256                  # md5 | sha1 | sha224 | sha256 | sha384 | sha512
+    decompression_algorithm: gz                 # gz | lzo | zst | bz2
+
+# Файл передаёт инструмент. Местный файл загружается снова, когда меняются его размер или время.
+uploads:
+  - name: appliance                             # обязательно
+    node: {{ node }}                            # обязательно
+    datastore: local                            # обязательно
+    content_type: import                        # iso | import | vztmpl | snippets | backup
+    source_file:
+      path: /workspace/files/appliance.qcow2    # или адрес https://
+      file_name: appliance.qcow2                # по умолчанию из path
+      checksum: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08   # SHA-256
+      insecure: false                           # для https: не проверять сертификат
+      min_tls: "1.3"
+    overwrite: true
+    timeout_upload: 1800                        # секунды
+  - name: user-data
+    node: {{ node }}
+    datastore: local
+    content_type: snippets                      # передаётся по SSH
+    file_mode: "0700"
+    upload_mode: stream                         # stream | sftp
+    source_raw:                                 # содержимое прямо здесь
+      file_name: user-data.yaml
+      data: |
+        #cloud-config
+        packages: [nginx]
+      resize: 1024                              # дополнить до размера в байтах
+
+# ── Хранилища ────────────────────────────────────────────────────────────────────────────────────
+storages:
+  nfs:
+    - resource_id: nfs1                         # обязательно, имя хранилища
+      server: 10.0.0.20                         # обязательно
+      export: /srv/proxmox                      # обязательно
+      # Общие поля всех типов: contents, nodes, disable.
+      contents: [images, iso, import, vztmpl, snippets, backup, rootdir]
+      nodes: [pve1, pve2]                       # по умолчанию все узлы
+      disable: false
+      options: vers=4.2
+      preallocation: metadata                   # off | metadata | falloc | full
+      snapshot_as_volume_chain: false
+      create_base_path: true                    # создать каталог, если его нет
+      create_subdirs: true                      # и обычные каталоги внутри него
+      backups:                                  # сколько копий хранить
+        # keep_all: true                        # вместо остальных keep_*
+        keep_last: 3
+        keep_hourly: 24
+        keep_daily: 7
+        keep_weekly: 4
+        keep_monthly: 6
+        keep_yearly: 1
+        max_protected_backups: 5
+  cifs:
+    - resource_id: smb1
+      server: 10.0.0.21                         # обязательно
+      share: proxmox                            # обязательно
+      username: proxmox                         # обязательно
+      password: {{ env.CIFS_PASSWORD | tojson }}   # обязательно
+      domain: EXAMPLE
+      subdirectory: /pve
+      options: vers=3.1.1
+      contents: [iso, backup]
+      preallocation: metadata
+      snapshot_as_volume_chain: false
+      create_base_path: true
+      create_subdirs: true
+      backups:
+        keep_last: 3
+  lvm:
+    - resource_id: san1
+      volume_group: vg-san                      # обязательно
+      shared: true                              # группа томов видна всем узлам
+      wipe_removed_volumes: false
+      contents: [images, rootdir]
+  lvmthin:
+    - resource_id: thin1
+      volume_group: vg-ssd                      # обязательно
+      thin_pool: data                           # обязательно
+      contents: [images, rootdir]
+  zfspool:
+    - resource_id: zfs1
+      zfs_pool: rpool/data                      # обязательно
+      blocksize: 16k
+      thin_provision: true
+      contents: [images, rootdir]
+  pbs:                                          # Proxmox Backup Server
+    - resource_id: pbs1
+      server: 10.0.0.22                         # обязательно
+      datastore: main                           # обязательно
+      username: pve@pbs                         # обязательно
+      password: {{ env.PBS_PASSWORD | tojson }}   # обязательно
+      namespace: cluster1
+      fingerprint: {{ env.PBS_FINGERPRINT }}
+      encryption_key: {{ load_file('files/pbs.key') | tojson }}
+      # generate_encryption_key: true           # создать ключ вместо encryption_key
+      contents: [backup]
+      backups:
+        keep_last: 3
+  dir:
+    - resource_id: extra
+      path: /srv/extra                          # обязательно
+      shared: false
+      contents: [images, iso, import, snippets]
+      preallocation: metadata
+      create_base_path: true
+      create_subdirs: true
+      backups:
+        keep_last: 3
+
+# ── Сеть и настройки узлов ───────────────────────────────────────────────────────────────────────
+network_bridges:
+  - node: {{ node }}                            # обязательно
+    name: vmbr1                                 # обязательно
+    ports: [eno2]
+    address: 10.10.0.1/24
+    address6: fd10::1/64
+    gateway: 10.10.0.254
+    gateway6: fd10::ff
+    vlan_aware: true
+    vids: 2-100 200                             # разрешённые VLAN, по умолчанию 2-4094
+    autostart: true
+    mtu: 9000
+    comment: Internal
+    reload: true                                # применить сразу; false — отложить
+    timeout_reload: 100
+
+network_vlans:                                  # поля адресов те же, что у мостов
+  - node: {{ node }}
+    name: eno1.50                               # <интерфейс>.<тег>
+    address: 10.50.0.11/24
+  - node: {{ node }}
+    name: storage                               # любое имя, тогда нужны interface и vlan
+    interface: eno1
+    vlan: 60
+    address: 10.60.0.11/24
+
+node_dns:
+  - node: {{ node }}                            # обязательно
+    domain: example.lan                         # обязательно
+    servers: [10.0.0.1, 1.1.1.1]                # обязательно
+
+node_hosts:                                     # заменяет /etc/hosts целиком
+  - node: {{ node }}
+    entries:
+      - address: 127.0.0.1
+        hostnames: [localhost.localdomain, localhost]
+      - address: 10.0.0.11
+        hostnames: [pve1.example.lan, pve1]
+
+node_time:
+  - node: {{ node }}                            # обязательно
+    time_zone: Europe/Moscow                    # обязательно
+
+# ── SDN ──────────────────────────────────────────────────────────────────────────────────────────
+sdn:
+  zones:
+    - name: simple1                             # обязательно, до 8 латинских букв и цифр
+      type: simple                              # обязательно: simple | vlan | qinq | vxlan | evpn
+      # Общие поля всех типов.
+      nodes: [pve1, pve2]                       # по умолчанию все узлы
+      mtu: 1450
+      ipam: pve
+      dns: pdns                                 # подключённый в Proxmox сервер DNS
+      dns_zone: example.lan
+      reverse_dns: pdns
+      dhcp: dnsmasq                             # только у simple
+    - name: vlan1
+      type: vlan
+      bridge: vmbr1                             # обязательно
+    - name: qinq1
+      type: qinq
+      bridge: vmbr1                             # обязательно
+      service_vlan: 300                         # обязательно
+      service_vlan_protocol: 802.1ad            # 802.1q | 802.1ad
+    - name: vxlan1
+      type: vxlan
+      peers: [10.0.0.11, 10.0.0.12]             # обязательно
+    - name: evpn1
+      type: evpn
+      controller: evpnctl                       # обязательно, уже созданный в Proxmox контроллер
+      vrf_vxlan: 10000                          # обязательно
+      exit_nodes: [pve1, pve2]
+      primary_exit_node: pve1
+      exit_nodes_local_routing: false
+      advertise_subnets: true
+      disable_arp_nd_suppression: false
+      rt_import: 65000:10000
+  vnets:
+    - name: apps                                # обязательно, имя моста для машин; до 8 символов
+      zone: simple1                             # обязательно
+      alias: Applications
+      isolate_ports: false
+    - name: dmz
+      zone: vlan1
+      tag: 200                                  # VLAN или VNI, во всех зонах кроме simple
+      vlan_aware: false
+  subnets:
+    - cidr: 10.100.0.0/24                       # обязательно
+      vnet: apps                                # обязательно
+      gateway: 10.100.0.1
+      snat: true
+      dhcp_range:
+        start_address: 10.100.0.100
+        end_address: 10.100.0.200
+      dhcp_dns_server: 10.100.0.1
+      dns_zone_prefix: apps
+  # Без applier изменения SDN остаются в Proxmox неприменёнными.
+  applier:
+    on_create: true                             # применять изменения
+    on_destroy: true                            # применять удаление
+  fabric_openfabric:
+    - name: fab1                                # обязательно
+      ip_prefix: 10.200.0.0/24
+      ip6_prefix: fd20::/64
+      hello_interval: 3
+      csnp_interval: 10
+  fabric_node_openfabric:
+    - fabric_id: fab1                           # обязательно
+      node_id: pve1                             # обязательно
+      interface_names: [eno3, eno4]             # обязательно
+      ip: 10.200.0.1
+      ip6: fd20::1
+  fabric_ospf:
+    - name: fab2                                # обязательно
+      area: 0.0.0.0                             # обязательно
+      ip_prefix: 10.201.0.0/24                  # обязательно
+  fabric_node_ospf:
+    - fabric_id: fab2                           # обязательно
+      node_id: pve1                             # обязательно
+      interface_names: [eno3]                   # обязательно
+      ip: 10.201.0.1                            # обязательно
+
+# ── Firewall ─────────────────────────────────────────────────────────────────────────────────────
+# Включается последним: сначала создаются алиасы, наборы и правила, которые оставляют доступ.
+firewall:
+  cluster:
+    enabled: true                               # без него не действуют и правила машин
+    input_policy: DROP                          # ACCEPT | DROP | REJECT
+    output_policy: ACCEPT
+    forward_policy: ACCEPT                      # ACCEPT | DROP
+    ebtables: true
+    log_ratelimit:
+      enabled: true
+      rate: 1/second
+      burst: 5
+  aliases:
+    - name: office                              # обязательно
+      cidr: 192.0.2.0/24                        # обязательно
+      comment: Office
+  ipsets:
+    - name: management                          # обязательно
+      comment: Admin access
+      cidrs:
+        - name: office                          # адрес, сеть или алиас
+          comment: Office
+        - name: 192.0.2.13
+          nomatch: true                         # исключение
+  security_groups:                              # общие для кластера наборы правил
+    - name: web                                 # обязательно
+      comment: Web server
+      rules:                                    # поля те же, что в rules ниже
+        - type: in
+          action: ACCEPT
+          proto: tcp
+          dport: 80,443
+  node_firewalls:
+    - node: {{ node }}                          # обязательно
+      enabled: true
+      nftables: false
+      ndp: true
+      nosmurfs: true
+      tcpflags: false
+      log_level_in: nolog                       # nolog | emerg | alert | crit | err | warning |
+      log_level_out: nolog                      # notice | info | debug
+      log_level_forward: nolog
+      smurf_log_level: nolog
+      tcp_flags_log_level: nolog
+      nf_conntrack_allow_invalid: false
+      nf_conntrack_max: 262144
+      nf_conntrack_tcp_timeout_established: 432000
+  options:                                      # включение для машины или контейнера
+    - name: web1                                # обязательно
+      node_name: {{ node }}                     # обязательно
+      vm_id: 101                                # или container_id
+      enabled: true
+      input_policy: DROP
+      output_policy: ACCEPT
+      dhcp: true
+      ndp: true
+      radv: false
+      macfilter: true
+      ipfilter: false
+      log_level_in: nolog
+      log_level_out: nolog
+  rules:                                        # список правил кластера, узла или машины
+    - name: cluster                             # обязательно
+      rules:
+        - type: in                              # in | out | forward
+          action: ACCEPT                        # ACCEPT | DROP | REJECT
+          source: +dc/management                # адрес, сеть, dc/<алиас> или +dc/<набор>
+          dest: 10.0.0.0/24
+          proto: tcp
+          dport: 22,8006                        # порт, список или диапазон 80:85
+          sport: 1024:65535
+          log: info
+          comment: Management
+          enabled: true
+    - name: node
+      node_name: {{ node }}
+      rules:
+        - type: in
+          action: ACCEPT
+          macro: Ping                           # готовый набор вместо proto и dport
+          iface: vmbr0
+    - name: web1
+      node_name: {{ node }}
+      vm_id: 101
+      rules:
+        - security_group: web
+          iface: net0
+    - name: proxy1
+      node_name: {{ node }}
+      container_id: 201
+      rules:
+        - security_group: web
+
+# ── Пулы, HA, резервное копирование, репликация ──────────────────────────────────────────────────
+pools:
+  - id: production                              # обязательно
+    comment: Production
+
+# Правила для машин и контейнеров с блоком ha.
+ha_rules:
+  - name: web-on-fast-nodes                     # обязательно
+    rule: web-on-fast-nodes                     # имя в Proxmox, по умолчанию name
+    type: node-affinity                         # обязательно: на каких узлах работать
+    resources: [vm:101]                         # обязательно: vm:<vmid> или ct:<vmid>
+    nodes:                                      # узел: приоритет
+      pve1: 2
+      pve2: 1
+    strict: false                               # true — только на этих узлах
+    disable: false
+    comment: Prefer fast nodes
+  - name: web-and-proxy-apart
+    type: resource-affinity                     # держать вместе или порознь
+    affinity: negative                          # positive — вместе | negative — порознь
+    resources: [vm:101, ct:201]
+
+backups:
+  - name: nightly                               # обязательно
+    resource_id: nightly                        # ID в Proxmox, по умолчанию name
+    storage: nfs1                               # обязательно
+    schedule: "02:30"                           # обязательно; календарь systemd: sat 03:00, */6:00
+    vmids: [101, 201]                           # или all: true, или pool
+    enabled: true
+    mode: snapshot                              # snapshot | suspend | stop
+    compress: zstd                              # "0" | lzo | gzip | zstd
+    prune_backups:                              # сколько копий хранить
+      keep-daily: 7
+      keep-weekly: 4
+    # maxfiles: 3                               # устарело, вместо него prune_backups
+    remove: true                                # удалять лишние копии
+    protected: false
+    notes_template: "{% raw %}{{guestname}}{% endraw %}"   # фигурные скобки нужны самому Proxmox
+    comment: Nightly
+    notification_mode: notification-system      # auto | legacy-sendmail | notification-system
+    repeat_missed: true
+    bwlimit: 102400                             # КиБ/с
+    ionice: 7
+    lockwait: 180                               # минуты
+    stopwait: 10
+    zstd: 1                                     # потоков; 0 — половина ядер
+    stdexcludes: true
+    exclude_paths: [/tmp, /var/cache]
+    fleecing:                                   # промежуточный диск для медленных хранилищ
+      enabled: true
+      storage: local-lvm
+    performance:
+      max_workers: 16
+      pbs_entries_max: 1048576
+  - name: weekly
+    storage: pbs1
+    schedule: sun 04:00
+    all: true
+    excludes: [9000]                            # только вместе с all
+    node: {{ node }}                            # только машины этого узла
+    pbs_change_detection_mode: metadata         # legacy | data | metadata
+    mailnotification: failure                   # always | failure — для legacy-sendmail
+    mailtos: [admin@example.com]
+    # Недоступны токену, нужен root@pam по паролю.
+    tmpdir: /var/tmp
+    script: /usr/local/bin/backup-hook.sh
+  - name: production
+    storage: nfs1
+    schedule: "05:00"
+    pool: production
+    compress: gzip
+    pigz: 4                                     # потоков для gzip
+    # starttime: "05:00"                        # устарело, вместо него schedule
+
+replications:                                   # нужны ZFS на обоих узлах
+  - name: web1                                  # обязательно
+    resource_id: 101-0                          # обязательно: <vmid>-<номер задания>
+    target: pve2                                # обязательно
+    type: local
+    schedule: "*/15"                            # по умолчанию каждые 15 минут
+    rate: 50                                    # МБ/с
+    disable: false
+    comment: Web to pve2
+
+# ── Доступ ───────────────────────────────────────────────────────────────────────────────────────
+rbac:
+  roles:
+    - name: Operator                            # обязательно
+      role_id: Operator                         # по умолчанию name
+      privileges: [VM.Audit, VM.Console, VM.PowerMgmt]   # обязательно
+  groups:
+    - name: operators                           # обязательно
+      group_id: operators                       # по умолчанию name
+      comment: Operators
+      # Права — либо здесь, либо в rbac.acls ниже, но не в обоих местах сразу.
+      acls:
+        - path: /vms                            # обязательно
+          role_id: Operator                     # обязательно
+          propagate: true
+  users:
+    - name: alice                               # обязательно
+      user_id: alice@pve                        # по умолчанию name; область обязательна
+      password: {{ env.ALICE_PASSWORD | tojson }}
+      enabled: true
+      groups: [operators]
+      first_name: Alice
+      last_name: Example
+      email: alice@example.com
+      comment: On call
+      expiration_date: "2030-01-01T00:00:00Z"
+      keys: ""                                  # ключи второго фактора
+      acls: []
+  user_tokens:                                  # только при входе по паролю, см. provider
+    - name: alice-ci                            # обязательно
+      user_id: alice@pve                        # обязательно
+      token_name: ci                            # по умолчанию name
+      comment: CI
+      expiration_date: "2030-01-01T00:00:00Z"
+      privileges_separation: true               # у токена свои права, а не права пользователя
+  acls:
+    - name: alice-pool                          # обязательно
+      path: /pool/production                    # обязательно
+      role_id: PVEVMAdmin                       # обязательно
+      user_id: alice@pve                        # ровно одно: user_id, group_id или token_id
+      propagate: true
+    - name: ci-audit
+      path: /
+      role_id: PVEAuditor
+      token_id: alice@pve!ci
+    - name: admins
+      path: /
+      role_id: Administrator
+      group_id: admins
+  realm_ldap:
+    - name: corp                                # обязательно
+      realm: corp                               # по умолчанию name
+      server1: ldap1.example.com                # обязательно
+      server2: ldap2.example.com
+      port: 636
+      base_dn: dc=example,dc=com                # обязательно
+      bind_dn: cn=proxmox,dc=example,dc=com
+      bind_password: {{ env.LDAP_PASSWORD | tojson }}
+      mode: ldaps                               # ldap | ldaps | ldap+starttls
+      # secure: true                            # устарело, вместо него mode
+      verify: true
+      ssl_version: tlsv1_3                      # tlsv1 | tlsv1_1 | tlsv1_2 | tlsv1_3
+      ca_path: /etc/ssl/certs
+      cert_path: /etc/pve/priv/ldap.crt
+      cert_key_path: /etc/pve/priv/ldap.key
+      user_attr: uid
+      user_classes: inetorgperson,posixaccount
+      filter: (memberOf=cn=pve,dc=example,dc=com)
+      group_dn: ou=groups,dc=example,dc=com
+      group_classes: groupOfNames
+      group_filter: (cn=pve-*)
+      group_name_attr: cn
+      sync_attributes: email=mail,firstname=givenName,lastname=sn
+      sync_defaults_options: scope=both,enable-new=1
+      case_sensitive: true
+      default: false                            # область по умолчанию на странице входа
+      comment: Corporate directory
+  realm_openid:
+    - name: sso                                 # обязательно
+      realm: sso                                # по умолчанию name
+      issuer_url: https://sso.example.com/realms/main   # обязательно
+      client_id: proxmox                        # обязательно
+      client_key: {{ env.OIDC_CLIENT_KEY | tojson }}
+      username_claim: username                  # менять после создания нельзя
+      scopes: email profile
+      prompt: login
+      acr_values: "2"
+      audiences: proxmox
+      query_userinfo: true
+      autocreate: true
+      groups_claim: groups
+      groups_autocreate: false
+      groups_overwrite: false
+      default: false
+      comment: Single sign-on
+  realm_sync:                                   # выполняется при создании и изменении
+    - name: corp                                # обязательно
+      realm: corp                               # по умолчанию name
+      scope: both                               # users | groups | both
+      enable_new: true
+      remove_vanished: acl;entry;properties     # или none
+      dry_run: false
+      # full: true                              # устарели, вместо них remove_vanished
+      # purge: true
+
+# ── Сертификаты ──────────────────────────────────────────────────────────────────────────────────
+acme:
+  accounts:                                     # только при входе root@pam по паролю
+    - name: letsencrypt                         # обязательно
+      contact: admin@example.com                # обязательно
+      directory: https://acme-v02.api.letsencrypt.org/directory
+      tos: https://letsencrypt.org/documents/LE-SA-v1.5-February-24-2025.pdf
+      eab_kid: {{ env.ACME_EAB_KID | default('') | tojson }}   # для ZeroSSL и подобных
+      eab_hmac_key: {{ env.ACME_EAB_KEY | default('') | tojson }}
+  dns_plugins:
+    - name: cloudflare                          # обязательно
+      plugin: cloudflare                        # имя в Proxmox, по умолчанию name
+      api: cf                                   # обязательно, имя модуля acme.sh: cf, aws, …
+      data:                                     # переменные модуля из документации acme.sh
+        CF_Token: {{ env.CF_TOKEN | tojson }}
+      validation_delay: 30                      # секунд на распространение записи
+      disable: false
+      # digest: …                               # менять, только если настройки остались прежними
+  certificates:
+    - name: pve1                                # обязательно
+      node_name: {{ node }}                     # обязательно
+      account: letsencrypt                      # обязательно
+      domains:                                  # обязательно
+        - domain: pve1.example.com              # обязательно
+          plugin: cloudflare                    # без него — проверка по HTTP, порт 80
+          alias: _acme.example.net              # другой домен для записи проверки
+      force: false                              # заменить существующий сертификат
+  node_certificates:                            # готовый сертификат
+    - name: pve2                                # обязательно
+      node_name: pve2                           # обязательно
+      certificate: {{ load_file('files/pve2.crt') | tojson }}   # обязательно
+      certificate_chain: {{ load_file('files/chain.crt') | tojson }}
+      private_key: {{ load_file('files/pve2.key') | tojson }}   # обязательно
+      overwrite: true
+
+# ── Кластер ──────────────────────────────────────────────────────────────────────────────────────
+cluster_misc:
+  options:                                      # Datacenter → Options
+    description: Main cluster
+    email_from: pve@example.com
+    keyboard: en-us
+    language: ru
+    console: html5                              # html5 | xtermjs | vv
+    http_proxy: http://proxy.example.com:3128
+    mac_prefix: BC:24:11
+    max_workers: 4
+    migration_type: secure                      # secure | insecure
+    migration_cidr: 10.60.0.0/24
+    bandwidth_limit_default: 0                  # КиБ/с, 0 — без предела
+    bandwidth_limit_clone: 0
+    bandwidth_limit_migration: 512000
+    bandwidth_limit_move: 0
+    bandwidth_limit_restore: 0
+    ha_shutdown_policy: migrate                 # freeze | failover | migrate | conditional
+    crs_ha: static                              # basic | static | dynamic (Proxmox VE 9.2+)
+    crs_ha_rebalance_on_start: true
+    crs_ha_auto_rebalance: true                 # эти пять полей — Proxmox VE 9.2+
+    crs_ha_auto_rebalance_method: topsis        # bruteforce | topsis
+    crs_ha_auto_rebalance_threshold: 30         # проценты
+    crs_ha_auto_rebalance_margin: 10            # проценты
+    crs_ha_auto_rebalance_hold_duration: 3
+    next_id:                                    # какие номера предлагать новым машинам
+      lower: 100
+      upper: 10000
+      enforce: false                            # отклонять остальные, Proxmox VE 9.3+
+      unique: false                             # не использовать номера повторно, 9.3+
+    notify:
+      ha_fencing_mode: always                   # always | never
+      ha_fencing_target: mail-to-root
+      package_updates: auto                     # auto | always | never
+      package_updates_target: mail-to-root
+      replication: always                       # always | never
+      replication_target: mail-to-root
+    registered_tags: [prod]                     # назначать может только администратор
+    user_tag_access:
+      user_allow: list                          # none | list | existing | free
+      user_allow_list: [web, ci, proxy]
+    tag_style:
+      shape: full                               # full | circle | dense | none
+      ordering: alphabetical                    # config | alphabetical
+      case_sensitive: false                     # без него теги приводятся к нижнему регистру
+      color_map:
+        prod:
+          background: d32f2f                    # обязательно
+          text: ffffff
+  hw_mapping_pci:
+    - name: gpu                                 # обязательно
+      comment: GPU
+      mediated_devices: true
+      maps:
+        - node: pve1                            # обязательно
+          id: 10de:2204                         # обязательно, производитель:устройство (lspci -n)
+          path: "0000:01:00.0"                  # обязательно
+          subsystem_id: 10de:147d
+          iommu_group: 1
+          comment: Slot 1
+  hw_mapping_usb:
+    - name: token                               # обязательно
+      comment: Security token
+      maps:
+        - node: pve1                            # обязательно
+          id: 1050:0407                         # обязательно (lsusb)
+          path: 1-1.2                           # порт, если одинаковых устройств несколько
+          comment: Front port
+  hw_mapping_dir:
+    - name: shared                              # обязательно
+      comment: Shared files
+      maps:
+        - node: pve1                            # обязательно
+          path: /srv/shared                     # обязательно
+  metrics_servers:
+    - name: influx                              # обязательно
+      type: influxdb                            # обязательно: influxdb | graphite | opentelemetry
+      server: influx.example.com                # обязательно
+      port: 8086                                # обязательно
+      disable: false
+      mtu: 1500
+      timeout: 1
+      influx_db_proto: https                    # udp | http | https
+      influx_organization: example
+      influx_bucket: proxmox
+      influx_token: {{ env.INFLUX_TOKEN | tojson }}
+      influx_verify: true
+      influx_max_body_size: 25000000
+      influx_api_path_prefix: /influx
+    - name: graphite
+      type: graphite
+      server: graphite.example.com
+      port: 2003
+      graphite_path: proxmox
+      graphite_proto: udp                       # udp | tcp
+    - name: otel
+      type: opentelemetry
+      server: otel.example.com
+      port: 4318
+      opentelemetry_proto: https                # http | https
+      opentelemetry_path: /v1/metrics
+      opentelemetry_compression: gzip           # none | gzip
+      opentelemetry_headers: eyJYLUtleSI6ICIxIn0=   # JSON в base64
+      opentelemetry_resource_attributes: eyJlbnYiOiAicHJvZCJ9   # JSON в base64
+      opentelemetry_max_body_size: 10000000
+      opentelemetry_timeout: 5
+      opentelemetry_verify_ssl: true
+  oci_images:                                   # шаблон контейнера из OCI-образа
+    - name: nginx                               # обязательно
+      node_name: {{ node }}                     # обязательно
+      datastore_id: local                       # обязательно
+      reference: docker.io/library/nginx:1.29   # обязательно
+      file_name: nginx.tar                      # в контейнере: local:vztmpl/nginx.tar
+      overwrite: false
+      overwrite_unmanaged: false
+      upload_timeout: 600
+  apt_repositories:                             # включить или выключить существующую запись
+    - name: enterprise                          # обязательно
+      node: {{ node }}                          # обязательно
+      file_path: /etc/apt/sources.list.d/pve-enterprise.sources   # обязательно
+      index: 0                                  # обязательно, номер записи в файле
+      enabled: false
+  pool_memberships:                             # хранилища и машины вне этого инвентаря
+    - name: nfs                                 # обязательно
+      pool_id: production                       # обязательно
+      storage_id: nfs1                          # storage_id или vm_id
+    - name: legacy-vm
+      pool_id: production
+      vm_id: 500
