@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from importlib.metadata import version
 
 import jinja2
 import questionary
@@ -18,10 +19,10 @@ PROJECT_DIR = "/app/sources/project"
 INV = f"{WORKSPACE}/inventory.yaml"
 PULUMI_STACK = "stack"
 
-_pulumi_ver = os.environ.get("PULUMI_VERSION", "")
-_proxmox_ver = os.environ.get("PROXMOXVE_VERSION", "")
 _project_ver = os.environ.get("PROJECT_VERSION", "")
-VERSION = f"{_pulumi_ver}-{_proxmox_ver}-v{_project_ver}" if _project_ver else "dev"
+VERSION = (
+    f"{version('pulumi')}-{version('pulumi-proxmoxve')}-v{_project_ver}" if _project_ver else "dev"
+)
 
 console = Console()
 

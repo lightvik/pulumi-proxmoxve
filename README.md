@@ -64,8 +64,6 @@ pulumi-proxmoxve/
     loader.py              # загрузка и валидация inventory.yaml
     vm.py                  # билдер VM
     lxc.py                 # билдер LXC
-    cloud_init.py          # генератор cloud-init файла
-    ssh_key.py             # генератор SSH-ключа
     storage.py             # билдер storage backends
     network.py             # билдер bridges и VLANs
     firewall.py            # билдер firewall

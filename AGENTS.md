@@ -28,8 +28,6 @@ pulumi-proxmoxve/
 │   ├── vm.py                     # build_vm()
 │   ├── lxc.py                    # build_container()
 │   ├── cloned_vm.py              # build_cloned_vm()
-│   ├── cloud_init.py             # build_cloud_init_file()
-│   ├── ssh_key.py                # build_ssh_key()
 │   ├── pool.py                   # build_pool()
 │   ├── ha.py                     # build_ha_group/resource/rule()
 │   ├── backup.py                 # build_backup_job()
@@ -68,4 +66,4 @@ pytest
 - **`entrypoint.py` uses `rich`** for all terminal output (panels, rules, spinners, tables). It imports `render_helpers.JINJA2_GLOBALS` directly — no subprocess/heredoc.
 - **Adding a resource type requires 4 files** — see [agents/builders.md](agents/builders.md).
 - **`Inventory` in `sources/models.py` is the only root model.** Every new top-level section must be added there.
-- **`pulumi-proxmoxve` version is pinned to `8.2.1`** in `Dockerfile` (defaults overridden by the release tag in CI). Check the SDK for available resource/arg names before writing builder code.
+- **Versions are pinned in `requirements.txt`.** `Dockerfile` takes the Pulumi CLI and provider plugin versions from it, the release tag must match it. Check the SDK for available resource/arg names before writing builder code.

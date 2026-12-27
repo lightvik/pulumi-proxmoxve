@@ -18,18 +18,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Parse tag
+      - name: Compare the tag with requirements.txt
         id: tag
         run: |
-          TAG=${GITHUB_REF#refs/tags/}
-          PULUMI_VERSION=$(echo "$TAG" | cut -d'-' -f1)
-          PROXMOXVE_VERSION=$(echo "$TAG" | cut -d'-' -f2)
-          PROJECT_VERSION_RAW=$(echo "$TAG" | cut -d'-' -f3)
-          PROJECT_VERSION=${PROJECT_VERSION_RAW#v}
-          echo "tag=$TAG"                             >> "$GITHUB_OUTPUT"
-          echo "pulumi_version=$PULUMI_VERSION"       >> "$GITHUB_OUTPUT"
-          echo "proxmoxve_version=$PROXMOXVE_VERSION" >> "$GITHUB_OUTPUT"
-          echo "project_version=$PROJECT_VERSION"     >> "$GITHUB_OUTPUT"
+          IFS=- read -r PULUMI PROXMOXVE PROJECT <<< "$GITHUB_REF_NAME"
+          grep -qx "pulumi==$PULUMI" requirements.txt
+          grep -qx "pulumi-proxmoxve==$PROXMOXVE" requirements.txt
+          echo "project_version=${PROJECT#v}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/login-action@v4
         with:
@@ -44,11 +39,9 @@ jobs:
           context: .
           push: true
           build-args: |
-            PULUMI_VERSION=${{ steps.tag.outputs.pulumi_version }}
-            PROXMOXVE_VERSION=${{ steps.tag.outputs.proxmoxve_version }}
             PROJECT_VERSION=${{ steps.tag.outputs.project_version }}
           tags: |
-            ghcr.io/lightvik/pulumi-proxmoxve:${{ steps.tag.outputs.tag }}
+            ghcr.io/lightvik/pulumi-proxmoxve:${{ github.ref_name }}
             ghcr.io/lightvik/pulumi-proxmoxve:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max

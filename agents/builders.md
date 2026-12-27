@@ -140,8 +140,6 @@ See the VM two-pass pattern in `__main__.py` (templates first, then clones) for 
 |---|---|
 | `vm.py` | `build_vm` |
 | `lxc.py` | `build_container` |
-| `cloud_init.py` | `build_cloud_init_file` |
-| `ssh_key.py` | `build_ssh_key` |
 | `pool.py` | `build_pool` |
 | `ha.py` | `build_ha_group`, `build_ha_resource`, `build_ha_rule` |
 | `backup.py` | `build_backup_job` |
