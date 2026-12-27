@@ -70,24 +70,28 @@ def test_api_functions(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
     def answer(request: urllib.request.Request, **_options: Any) -> io.BytesIO:
         requests.append(request)
-        return io.BytesIO(json.dumps({"data": [{"name": "web"}]}).encode())
+        return io.BytesIO(json.dumps({"data": [{"name": "web", "cidr": "10.0.0.0/24"}]}).encode())
 
     monkeypatch.setattr(urllib.request, "urlopen", answer)
     text = """{% set url, token = 'https://pve:8006/', 'root@pam!t=secret' %}
 {{ get_vms_legacy(url, token, 'pve1', True)[0].name }}
 {{ get_file(url, token, 'pve1', datastore_id='local', file_id='iso/a.iso')[0].name }}
 {{ sdn.fabric.node.get_ospf(url, token, 'f', 'n')[0].name }}
+{{ sdn.get_subnet(url, token, 'net', '10.0.0.0/24').name }}
 {{ proxmox_get(url, token, '/pools', type='vm')[0].name }}"""
-    assert rendered(workspace, text).split() == ["web"] * 4
+    assert rendered(workspace, text).split() == ["web"] * 5
     assert [
         request.full_url.removeprefix("https://pve:8006/api2/json") for request in requests
     ] == [
         "/nodes/pve1/qemu",
         "/nodes/pve1/storage/local/content/iso%2Fa.iso",
-        "/cluster/sdn/fabrics/f/nodes/n",
+        "/cluster/sdn/fabrics/node/f/n",
+        "/cluster/sdn/vnets/net/subnets",
         "/pools?type=vm",
     ]
     assert requests[0].get_header("Authorization") == "PVEAPIToken=root@pam!t=secret"
+    with pytest.raises(UserError, match="в vnet net нет подсети 10.0.1.0/24"):
+        rendered(workspace, "{{ sdn.get_subnet('https://pve', 't', 'net', '10.0.1.0/24') }}")
 
 
 def test_api_error_has_no_token(workspace: Path) -> None:
