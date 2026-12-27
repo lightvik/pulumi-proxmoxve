@@ -5,27 +5,23 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import ClassVar
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import SecretStr
 
-from .base import Resource, Spec
+from .base import LocalName, Resource, Spec
 
 
 class DnsPlugin(Resource):
     sdk_class: ClassVar[str] = "acme.dns.Plugin"
     label: ClassVar[str] = "acme-dns-plugin-{name}"
+    id_field: ClassVar[str] = "plugin"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     plugin: str | None = None
     api: str
     data: dict[str, SecretStr] | None = None
     disable: bool | None = None
     validation_delay: int | None = None
     digest: str | None = None
-
-    @model_validator(mode="after")
-    def _plugin_from_name(self) -> DnsPlugin:
-        self.plugin = self.plugin or self.name
-        return self
 
     def provides(self) -> Iterable[str]:
         return [f"acme-plugin:{self.plugin}"]
@@ -56,7 +52,7 @@ class AcmeCertificate(Resource):
     sdk_class: ClassVar[str] = "acme.Certificate"
     label: ClassVar[str] = "acme-cert-{name}"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     node_name: str
     account: str
     domains: list[CertificateDomain]
@@ -73,7 +69,7 @@ class NodeCertificate(Resource):
     sdk_class: ClassVar[str] = "CertificateLegacy"
     label: ClassVar[str] = "node-cert-{name}"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     node_name: str
     certificate: str
     certificate_chain: str | None = None

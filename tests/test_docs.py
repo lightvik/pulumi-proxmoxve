@@ -48,6 +48,18 @@ def test_template_is_valid(template: Path, tmp_path: Path, monkeypatch: pytest.M
     assert len(registered) == len(plan(load_inventory(inventory))) + 1  # and the provider
 
 
+def test_free_text_is_secret(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Passwords are often written into these fields, so `preview` must not print them."""
+    registered = run_program(rendered(REFERENCE, tmp_path, monkeypatch), monkeypatch).values()
+    fields = {
+        name: list(resource.inputs[name])
+        for resource in registered
+        for name in ("environmentVariables", "sourceRaw")
+        if name in resource.inputs
+    }
+    assert fields == {"environmentVariables": ["$secret"], "sourceRaw": ["$secret"]}
+
+
 def _properties(schema: dict[str, Any], value: Any) -> Iterator[tuple[str, Any]]:
     """Every (model name, data) the value consists of."""
     if "$ref" in schema:

@@ -16,6 +16,32 @@ from proxmoxve_deploy.models.guest import HaResource
 from proxmoxve_deploy.models.provider import Provider
 from proxmoxve_deploy.models.sdn import Finalizer
 
+# Resources that the inventory does not describe. A new provider version may bring more.
+NOT_OFFERED_RESOURCES = {
+    # Do not exist since Proxmox VE 9, replaced by HA rules.
+    "Hagroup",
+    # Another implementation of what `vms` already does.
+    "Vm2",
+    # Nobody has needed them so far.
+    "apt.standard.Repository",
+    "ceph.Fs",
+    "ceph.Mds",
+    "ceph.Pool",
+    "cloudinit.Bootstrap",
+    "custom.cpu.Model",
+    "network.Applier",
+    "network.linux.Bond",
+    "network.ovs.Bond",
+    "network.ovs.Bridge",
+    "network.ovs.Intport",
+    "node.Config",
+    "node.disk.Zfs",
+    "sdn.controller.Bgp",
+    "sdn.controller.Evpn",
+    "storage.Cephfs",
+    "storage.Rbd",
+}
+
 # SDK arguments that the inventory leaves out on purpose.
 NOT_OFFERED = {
     # Set for every network device, and in the wrong place here.
@@ -56,16 +82,6 @@ DEFAULTED = {
     "Replication": {"type"},
     "VmLegacy": {"disks.interface"},
     "ContainerLegacy": {"network_interfaces.name"},
-    "RoleLegacy": {"role_id"},
-    "GroupLegacy": {"group_id"},
-    "UserLegacy": {"user_id"},
-    "user.Token": {"token_name"},
-    "realm.Ldap": {"realm"},
-    "realm.Openid": {"realm"},
-    "realm.Sync": {"realm"},
-    "backup.Job": {"resource_id"},
-    "Harule": {"rule"},
-    "acme.dns.Plugin": {"plugin"},
 }
 
 # Converted before they reach the SDK: (our type, SDK type).
@@ -164,7 +180,16 @@ def _allowed(sdk_class: str) -> set[tuple[str, str]]:
 def test_resource_matches_sdk(model: type[Resource]) -> None:
     directory, name = sdk.find(model.sdk_class)
     differences = set(_compare(model, directory, f"{name}Args"))
-    assert differences == _allowed(model.sdk_class)
+    derived = {("required by the SDK", model.id_field)} if model.id_field else set()
+    assert differences == _allowed(model.sdk_class) | derived
+
+
+def test_every_resource_of_the_sdk_is_considered() -> None:
+    def base(name: str) -> str:
+        return name.removesuffix("Legacy")
+
+    used = {base(model.sdk_class) for model in RESOURCES}
+    assert {base(name) for name in sdk.resources()} - used == NOT_OFFERED_RESOURCES
 
 
 def test_provider_matches_sdk() -> None:

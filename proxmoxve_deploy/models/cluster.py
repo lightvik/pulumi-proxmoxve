@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import ClassVar
+from typing import Annotated, ClassVar
 
-from pydantic import ConfigDict, Field, SecretStr, field_serializer, model_validator
+from pydantic import Field, SecretStr, field_serializer
 
-from .base import Resource, Spec
+from .base import LocalName, Resource, Spec
 from .storage import OciImage
+
+NumberOrText = Annotated[str, Field(coerce_numbers_to_str=True)]
 
 
 class Pool(Resource):
@@ -26,7 +28,7 @@ class PoolMembership(Resource):
     sdk_class: ClassVar[str] = "pool.Membership"
     label: ClassVar[str] = "pool-membership-{name}"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     pool_id: str
     vm_id: int | None = None
     storage_id: str | None = None
@@ -38,8 +40,9 @@ class PoolMembership(Resource):
 class HaRule(Resource):
     sdk_class: ClassVar[str] = "Harule"
     label: ClassVar[str] = "ha-rule-{name}"
+    id_field: ClassVar[str] = "rule"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     rule: str | None = None
     type: str
     resources: list[str]
@@ -48,11 +51,6 @@ class HaRule(Resource):
     strict: bool | None = None
     disable: bool | None = None
     comment: str | None = None
-
-    @model_validator(mode="after")
-    def _rule_from_name(self) -> HaRule:
-        self.rule = self.rule or self.name
-        return self
 
     def requires(self) -> Iterable[str]:
         return [f"ha:{resource}" for resource in self.resources]
@@ -69,20 +67,19 @@ class BackupPerformance(Spec):
 
 
 class BackupJob(Resource):
-    model_config = ConfigDict(coerce_numbers_to_str=True)
-
     sdk_class: ClassVar[str] = "backup.Job"
     label: ClassVar[str] = "backup-job-{name}"
+    id_field: ClassVar[str] = "resource_id"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     resource_id: str | None = None
     storage: str
     schedule: str
     comment: str | None = None
     enabled: bool | None = None
     all: bool | None = None
-    vmids: list[str] | None = None
-    excludes: list[str] | None = None
+    vmids: list[NumberOrText] | None = None
+    excludes: list[NumberOrText] | None = None
     pool: str | None = None
     node: str | None = None
     mode: str | None = None
@@ -94,7 +91,7 @@ class BackupJob(Resource):
     exclude_paths: list[str] | None = None
     fleecing: Fleecing | None = None
     performance: BackupPerformance | None = None
-    prune_backups: dict[str, str] | None = None
+    prune_backups: dict[str, NumberOrText] | None = None
     bwlimit: int | None = None
     ionice: int | None = None
     lockwait: int | None = None
@@ -111,21 +108,17 @@ class BackupJob(Resource):
     stdexcludes: bool | None = None
     tmpdir: str | None = None
 
-    @model_validator(mode="after")
-    def _id_from_name(self) -> BackupJob:
-        self.resource_id = self.resource_id or self.name
-        return self
-
     def requires(self) -> Iterable[str]:
         guests = [f"guest:{vmid}" for vmid in [*(self.vmids or []), *(self.excludes or [])]]
-        return [f"storage:{self.storage}", f"pool:{self.pool}", *guests]
+        fleecing = self.fleecing.storage if self.fleecing else None
+        return [f"storage:{self.storage}", f"storage:{fleecing}", f"pool:{self.pool}", *guests]
 
 
 class Replication(Resource):
     sdk_class: ClassVar[str] = "Replication"
     label: ClassVar[str] = "replication-{name}"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     resource_id: str
     target: str
     type: str = "local"
@@ -212,8 +205,15 @@ class ClusterOptions(Resource):
 
 
 class Mapping(Resource):
+    """A device or a directory that has the same name on several nodes."""
+
+    kind: ClassVar[str]
+
     name: str
     comment: str | None = None
+
+    def provides(self) -> Iterable[str]:
+        return [f"mapping:{self.kind}/{self.name}"]
 
 
 class PciDevice(Spec):
@@ -228,12 +228,10 @@ class PciDevice(Spec):
 class PciMapping(Mapping):
     sdk_class: ClassVar[str] = "hardware.mapping.Pci"
     label: ClassVar[str] = "hw-mapping-pci-{name}"
+    kind: ClassVar[str] = "pci"
 
     mediated_devices: bool | None = None
     maps: list[PciDevice]
-
-    def provides(self) -> Iterable[str]:
-        return [f"mapping:pci/{self.name}"]
 
 
 class UsbDevice(Spec):
@@ -246,11 +244,9 @@ class UsbDevice(Spec):
 class UsbMapping(Mapping):
     sdk_class: ClassVar[str] = "hardware.mapping.Usb"
     label: ClassVar[str] = "hw-mapping-usb-{name}"
+    kind: ClassVar[str] = "usb"
 
     maps: list[UsbDevice]
-
-    def provides(self) -> Iterable[str]:
-        return [f"mapping:usb/{self.name}"]
 
 
 class NodeDirectory(Spec):
@@ -261,11 +257,9 @@ class NodeDirectory(Spec):
 class DirMapping(Mapping):
     sdk_class: ClassVar[str] = "hardware.mapping.Dir"
     label: ClassVar[str] = "hw-mapping-dir-{name}"
+    kind: ClassVar[str] = "dir"
 
     maps: list[NodeDirectory]
-
-    def provides(self) -> Iterable[str]:
-        return [f"mapping:dir/{self.name}"]
 
 
 class MetricsServer(Resource):
@@ -302,7 +296,7 @@ class AptRepository(Resource):
     sdk_class: ClassVar[str] = "apt.Repository"
     label: ClassVar[str] = "apt-repository-{name}"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     node: str
     file_path: str
     index: int

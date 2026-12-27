@@ -6,9 +6,7 @@ import re
 from collections.abc import Iterable
 from typing import ClassVar
 
-from pydantic import Field
-
-from .base import Node, Resource, Spec
+from .base import LocalName, Node, Resource, Spec
 
 ALLOW_RULES = "firewall:rules"
 """Everything the cluster firewall needs before it is switched on, or it may cut off access."""
@@ -139,7 +137,7 @@ class FirewallOptions(Scoped):
     sdk_class: ClassVar[str] = "firewall.OptionsLegacy"
     label: ClassVar[str] = "fw-options-{name}"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     node_name: str
     enabled: bool | None = None
     dhcp: bool | None = None
@@ -157,7 +155,7 @@ class FirewallRules(Scoped):
     sdk_class: ClassVar[str] = "firewall.RulesLegacy"
     label: ClassVar[str] = "fw-rules-{name}"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     rules: list[Rule] | None = None
 
     def requires(self) -> Iterable[str]:

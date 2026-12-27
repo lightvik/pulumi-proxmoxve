@@ -38,6 +38,16 @@ def find(path: str) -> tuple[Path, str]:
     raise LookupError(path)
 
 
+def resources() -> set[str]:
+    """Every resource class, for example `sdn.zone.Simple`."""
+    return {
+        ".".join((*path.parent.relative_to(ROOT).parts, name))
+        for path in ROOT.rglob("*.py")
+        for name, node in _module(path).items()
+        if "CustomResource" in {ast.unparse(base).rpartition(".")[2] for base in node.bases}
+    }
+
+
 @cache
 def arguments(directory: Path, class_name: str) -> dict[str, Argument]:
     for module in directory.glob("*.py"):

@@ -139,30 +139,29 @@ class Subnet(SdnObject):
         return [FINALIZER, f"unapplied-vnet:{self.vnet}"]
 
 
-class OpenfabricFabric(SdnObject):
+class Fabric(SdnObject):
+    name: str = Field(serialization_alias="resource_id")
+
+    def provides(self) -> Iterable[str]:
+        return [OBJECTS, f"fabric:{self.name}"]
+
+
+class OpenfabricFabric(Fabric):
     sdk_class: ClassVar[str] = "sdn.fabric.Openfabric"
     label: ClassVar[str] = "sdn-fabric-openfabric-{name}"
 
-    name: str = Field(serialization_alias="resource_id")
     ip_prefix: str | None = None
     ip6_prefix: str | None = None
     csnp_interval: int | None = None
     hello_interval: int | None = None
 
-    def provides(self) -> Iterable[str]:
-        return [OBJECTS, f"fabric:{self.name}"]
 
-
-class OspfFabric(SdnObject):
+class OspfFabric(Fabric):
     sdk_class: ClassVar[str] = "sdn.fabric.Ospf"
     label: ClassVar[str] = "sdn-fabric-ospf-{name}"
 
-    name: str = Field(serialization_alias="resource_id")
     area: str
     ip_prefix: str
-
-    def provides(self) -> Iterable[str]:
-        return [OBJECTS, f"fabric:{self.name}"]
 
 
 class FabricNode(SdnObject):

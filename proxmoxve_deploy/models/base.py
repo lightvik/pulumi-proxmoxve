@@ -9,12 +9,16 @@ particular types.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Annotated, Any, ClassVar, Literal
+from types import NoneType
+from typing import Annotated, Any, ClassVar, Literal, Self, get_args
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Keep = Literal["keep"]
 """Leave the setting as it is in Proxmox: it is neither set nor compared."""
+
+LocalName = Annotated[str, Field(exclude=True)]
+"""A name for the inventory and for Pulumi. Proxmox does not get it."""
 
 Node = Annotated[str, Field(serialization_alias="node_name")]
 Datastore = Annotated[str, Field(serialization_alias="datastore_id")]
@@ -25,10 +29,30 @@ class Spec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _empty_means_not_set(cls, data: Any) -> Any:
+        """`field:` without a value, typical for a template loop without items, and `field: ""`.
+
+        A field that may be None becomes None, which also switches its default off. Any other
+        field takes its default, and a required one is reported as missing.
+        """
+        if not isinstance(data, dict):
+            return data
+        return {
+            name: None if value == "" else value
+            for name, value in data.items()
+            if value not in (None, "") or cls._may_be_none(name)
+        }
+
+    @classmethod
+    def _may_be_none(cls, name: str) -> bool:
+        field = cls.model_fields.get(name)
+        return field is None or NoneType in get_args(field.annotation)
+
     def sdk_args(self) -> dict[str, Any]:
-        """Arguments for the SDK class. Fields that are not set, or set to "", are omitted."""
-        args: dict[str, Any] = _without_empty(self.model_dump(by_alias=True, exclude_none=True))
-        return args
+        """Arguments for the SDK class, without the fields that are not set."""
+        return self.model_dump(by_alias=True, exclude_none=True)
 
 
 class Resource(Spec):
@@ -42,6 +66,15 @@ class Resource(Spec):
 
     keepable: ClassVar[tuple[str, ...]] = ()
     """Fields that accept `keep`."""
+
+    id_field: ClassVar[str | None] = None
+    """Field with the ID in Proxmox that equals `name` unless given."""
+
+    @model_validator(mode="after")
+    def _id_from_name(self) -> Self:
+        if self.id_field and not getattr(self, self.id_field):
+            setattr(self, self.id_field, getattr(self, "name"))  # noqa: B009 (not in every model)
+        return self
 
     def resource_name(self) -> str:
         # iter() matters: dict() would take a model with a field called `keys` for a mapping.
@@ -79,14 +112,6 @@ class Resource(Spec):
 def _camel(name: str) -> str:
     head, *tail = name.split("_")
     return head + "".join(part.capitalize() for part in tail)
-
-
-def _without_empty(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {key: _without_empty(item) for key, item in value.items() if item != ""}
-    if isinstance(value, list):
-        return [_without_empty(item) for item in value]
-    return value
 
 
 def file_keys(*file_ids: str | None) -> list[str]:

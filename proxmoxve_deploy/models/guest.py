@@ -7,7 +7,7 @@ from typing import Any, ClassVar
 
 from pydantic import Field, SecretStr, model_validator
 
-from .base import Keep, Resource, Spec
+from .base import Keep, Node, Resource, Spec
 
 
 class Startup(Spec):
@@ -77,7 +77,7 @@ class Guest(Resource):
 
     name: str
     vmid: int = Field(serialization_alias="vm_id")
-    node: str = Field(serialization_alias="node_name")
+    node: Node
     description: str | None = None
     tags: list[str] | None = None
     pool_id: str | None = None

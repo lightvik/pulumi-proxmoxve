@@ -45,14 +45,6 @@ class Inventory(Spec):
     node_hosts: list[NodeHosts] = []
     node_time: list[NodeTime] = []
 
-    @model_validator(mode="before")
-    @classmethod
-    def _empty_section_is_absent(cls, data: Any) -> Any:
-        """A section without items, typical for a template loop, reads as null in YAML."""
-        if isinstance(data, dict):
-            return {key: value for key, value in data.items() if value is not None}
-        return data
-
     @model_validator(mode="after")
     def _tags_as_proxmox_stores_them(self) -> Inventory:
         """Sorted and, unless the cluster is told otherwise, in lower case. Any other form would

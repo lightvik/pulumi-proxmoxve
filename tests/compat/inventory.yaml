@@ -1,4 +1,4 @@
-# Every inventory field that worked in 3.246.0-8.2.1-v0.0.47. Do not edit: state.json is the matching snapshot.
+# Do not edit: registered.json holds what version 0.0.1 registered for this inventory.
 provider:
   endpoint: env-PROXMOX_ENDPOINT
   insecure: true

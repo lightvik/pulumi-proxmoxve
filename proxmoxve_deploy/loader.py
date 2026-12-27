@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Hashable
 from pathlib import Path
 from typing import Any
 
-import yaml
 from pydantic import ValidationError
 
 from .errors import UserError
 from .models import Inventory
+from .yaml_reader import read_yaml
 
 _MESSAGES = {
     "missing": "не хватает обязательного поля",
@@ -18,29 +17,18 @@ _MESSAGES = {
     "string_type": "нужна строка; число или yes/no возьмите в кавычки",
     "int_type": "нужно целое число",
     "int_parsing": "нужно целое число",
+    "int_from_float": "нужно целое число",
+    "float_type": "нужно число",
+    "float_parsing": "нужно число",
     "bool_type": "нужно true или false",
     "bool_parsing": "нужно true или false",
     "list_type": "нужен список",
     "model_type": "нужен блок с полями",
     "dict_type": "нужен блок с полями",
+    "literal_error": "допустимо {expected}",
+    "union_tag_not_found": "не хватает обязательного поля type",
+    "union_tag_invalid": "неизвестный type, допустимы: {expected_tags}",
 }
-
-
-class _UniqueKeyLoader(yaml.SafeLoader):
-    """In plain YAML the last of two equal keys silently wins."""
-
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Hashable, Any]:
-        seen = set()
-        for key_node, _value in node.value:
-            if key_node.tag == "tag:yaml.org,2002:merge":
-                continue
-            key = self.construct_object(key_node, deep=True)
-            if key in seen:
-                raise yaml.constructor.ConstructorError(
-                    None, None, f"ключ {key!r} указан дважды", key_node.start_mark
-                )
-            seen.add(key)
-        return super().construct_mapping(node, deep)
 
 
 def load_inventory(path: Path) -> Inventory:
@@ -48,36 +36,32 @@ def load_inventory(path: Path) -> Inventory:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         raise UserError(f"Нет файла {path.name}.j2 или {path.name} в {path.parent}") from None
-    try:
-        data = yaml.load(text, Loader=_UniqueKeyLoader)
-    except yaml.YAMLError as error:
-        raise UserError(f"{path.name}: ошибка YAML\n{_yaml_problem(error)}") from None
+    data = read_yaml(text, path.name)
     if not isinstance(data, dict):
         raise UserError(f"{path.name}: файл пуст или это не набор разделов")
     try:
         return Inventory.model_validate(data)
     except ValidationError as error:
-        problems = "\n".join(dict.fromkeys(_problems(error, data)))
+        problems = "\n".join(_problems(error, data))
         raise UserError(f"{path.name}: найдены ошибки\n{problems}") from None
 
 
-def _yaml_problem(error: yaml.YAMLError) -> str:
-    """The text and place of the problem, without the quoted line: it may hold a password."""
-    mark = getattr(error, "problem_mark", None)
-    place = f"строка {mark.line + 1}, столбец {mark.column + 1}: " if mark else ""
-    return f"  {place}{getattr(error, 'problem', None) or 'файл не читается'}"
-
-
 def _problems(error: ValidationError, data: Any) -> list[str]:
-    problems = []
+    """One line for every place. A field of several types reports what each of them expects."""
+    places: dict[str, dict[str, None]] = {}
     for item in error.errors(include_url=False, include_input=False):
-        kind = item["type"]
+        kind, context = item["type"], item.get("ctx", {})
         if kind == "value_error":
-            message = str(item["ctx"]["error"])
+            message = str(context["error"])
         else:
-            message = _MESSAGES.get(kind, item["msg"])
-        problems.append(f"  {_place(item['loc'], data, kind)}: {message}")
-    return problems
+            message = _MESSAGES.get(kind, item["msg"]).format_map(context)
+        places.setdefault(_place(item["loc"], data, kind), {})[message] = None
+    return [
+        f"  {place}: {', или '.join(messages)}"
+        for place, messages in places.items()
+        # A mistake inside a block says more than what could stand instead of the block.
+        if not any(other.startswith(f"{place}.") for other in places)
+    ]
 
 
 def _place(location: tuple[int | str, ...], data: Any, kind: str) -> str:

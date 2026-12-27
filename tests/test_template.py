@@ -29,14 +29,39 @@ def test_environment(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MISSING", raising=False)
     assert rendered(workspace, "{{ env.TOKEN | tojson }}") == '"a\\"b: c"'
     assert rendered(workspace, "{{ env.MISSING | default('x') }}{% if env.MISSING %}y{% endif %}")
-    with pytest.raises(UserError, match=r"inventory\.yaml\.j2:2: не задана .* MISSING"):
-        rendered(workspace, "a: 1\nb: {{ env.MISSING }}")
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "env.MISSING",
+        "env.MISSING | tojson",
+        "env.MISSING | int",
+        "[env.MISSING]",
+        "env.MISSING + 1",
+    ],
+)
+def test_forgotten_variable(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, expression: str
+) -> None:
+    monkeypatch.delenv("MISSING", raising=False)
+    with pytest.raises(UserError, match=r"^inventory\.yaml\.j2:2: не задана .* MISSING$"):
+        rendered(workspace, f"a: 1\nb: {{{{ {expression} }}}}")
 
 
 @pytest.mark.parametrize("text", ["{{ data.nope }}", "{% for i in data.nope %}{% endfor %}"])
 def test_missing_value_is_an_error(workspace: Path, text: str) -> None:
     with pytest.raises(UserError, match="nope"):
         rendered(workspace, "{% set data = {'a': 1} %}" + text)
+
+
+def test_loaded_yaml_is_read_like_the_inventory(workspace: Path) -> None:
+    (workspace / "hosts.yaml").write_text("mac: 52:54:00:22:01:50\nn: 3\nf: 1.5", encoding="utf-8")
+    text = "{% set h = load_yaml('hosts.yaml') %}{{ h.mac }} {{ h.n + h.f }}"
+    assert rendered(workspace, text) == "52:54:00:22:01:50 4.5"
+    (workspace / "hosts.yaml").write_text("a: 1\na: 2", encoding="utf-8")
+    with pytest.raises(UserError, match="hosts.yaml: ошибка YAML\n.*ключ 'a' указан дважды"):
+        rendered(workspace, text)
 
 
 def test_other_files(workspace: Path) -> None:

@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import ClassVar
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 
-from .base import Keep, Spec, file_keys
+from .base import Datastore, Keep, LocalName, Spec, file_keys
 from .guest import Dns, Guest, IpConfig, Startup, UserAccount
 
 
@@ -25,7 +25,7 @@ class ContainerMemory(Spec):
 
 class ContainerDisk(Spec):
     size: int = 4
-    datastore: str = Field(default="local", serialization_alias="datastore_id")
+    datastore: Datastore = "local"
     acl: bool | None = None
     quota: bool | None = None
     replicate: bool | None = None
@@ -119,7 +119,7 @@ class Container(Guest):
     keepable: ClassVar[tuple[str, ...]] = ("started", "start_on_boot", "startup")
     ha_prefix: ClassVar[str] = "ct"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     networks: list[ContainerNetwork] = Field(serialization_alias="network_interfaces")
     cpu: ContainerCpu = ContainerCpu()
     memory: ContainerMemory = ContainerMemory()
@@ -137,7 +137,7 @@ class Container(Guest):
     console: Console | None = None
     delete_unreferenced_disks_on_destroy: bool | None = None
     device_passthroughs: list[DevicePassthrough] | None = None
-    environment_variables: dict[str, str] | None = None
+    environment_variables: dict[str, SecretStr] | None = None
     hook_script_file_id: str | None = None
     idmaps: list[Idmap] | None = None
     migrate: bool | None = None

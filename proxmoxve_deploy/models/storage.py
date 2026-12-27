@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
 
-from .base import Datastore, Node, Resource, Spec
+from .base import Datastore, LocalName, Node, Resource, Spec
 
 
 class Retention(Spec):
@@ -136,7 +136,7 @@ class Download(Resource):
     sdk_class: ClassVar[str] = "download.File"
     label: ClassVar[str] = "download-{name}"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     node: Node
     datastore: Datastore
     url: str
@@ -166,10 +166,10 @@ class SourceFile(Spec):
 
 
 class SourceRaw(Spec):
-    """Content given right in the inventory."""
+    """Content given right in the inventory. Often it is cloud-init data with passwords."""
 
     file_name: str
-    data: str
+    data: SecretStr
     resize: int | None = None
 
 
@@ -179,7 +179,7 @@ class Upload(Resource):
     sdk_class: ClassVar[str] = "FileLegacy"
     label: ClassVar[str] = "upload-{name}"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     node: Node
     datastore: Datastore
     source_file: SourceFile | None = None
@@ -220,7 +220,7 @@ class OciImage(Resource):
     sdk_class: ClassVar[str] = "oci.Image"
     label: ClassVar[str] = "oci-image-{name}"
 
-    name: str = Field(exclude=True)
+    name: LocalName
     node_name: str
     datastore_id: str
     reference: str

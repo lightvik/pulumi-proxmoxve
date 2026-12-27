@@ -20,6 +20,42 @@ def problems(tmp_path: Path, text: str) -> str:
     return message
 
 
+def test_text_that_yaml_takes_for_something_else(tmp_path: Path) -> None:
+    path = tmp_path / "inventory.yaml"
+    path.write_text(
+        PROVIDER
+        + "backups: [{name: n, storage: s, schedule: 21:30, starttime: 2026-12-27, comment: 0644,"
+        + " vmids: [100, 0101]}]",
+        encoding="utf-8",
+    )
+    [job] = load_inventory(path).backups
+    assert (job.schedule, job.starttime, job.comment) == ("21:30", "2026-12-27", "0644")
+    assert job.vmids == ["100", "0101"]
+
+
+@pytest.mark.parametrize("empty", ["", "''"])
+def test_empty_value_means_not_set(tmp_path: Path, empty: str) -> None:
+    message = problems(
+        tmp_path,
+        f"""
+storages: {{nfs: {empty}}}
+rbac:
+  users: {empty}
+vms:
+  - name: web
+    vmid: {empty}
+    node: {empty}
+    networks: []
+    disks: {empty}
+    bios: {empty}
+""",
+    )
+    assert message.splitlines()[1:] == [
+        "  vms[0] (web).vmid: не хватает обязательного поля",
+        "  vms[0] (web).node: не хватает обязательного поля",
+    ]
+
+
 def test_minimal(tmp_path: Path) -> None:
     path = tmp_path / "inventory.yaml"
     path.write_text(PROVIDER + "vms:\npools: [{id: prod}]\n", encoding="utf-8")
@@ -53,6 +89,41 @@ sdn:
     assert "  vms[0] (web).started: нужно true или false" in message
     assert "  vms[1] (db).node: не хватает обязательного поля" in message
     assert "  sdn.zones[0] (z).peers: не хватает обязательного поля" in message
+
+
+def test_messages_are_in_russian(tmp_path: Path) -> None:
+    message = problems(
+        tmp_path,
+        """
+vms:
+  - name: a
+    vmid: 1.5
+    node: 5
+    networks: {}
+    started: maybe
+    startup: {order: first}
+    cpu: {limit: x, numa: x}
+    agent: true
+sdn:
+  zones: [{name: a, type: foo}, {name: b}]
+backups: [{name: n, storage: s, schedule: 21, prune_backups: 3}]
+""",
+    )
+    assert message.splitlines()[1:] == [
+        "  vms[0] (a).vmid: нужно целое число",
+        "  vms[0] (a).node: нужна строка; число или yes/no возьмите в кавычки",
+        "  vms[0] (a).started: нужно true или false, или допустимо 'keep'",
+        "  vms[0] (a).networks: нужен список",
+        "  vms[0] (a).cpu.limit: нужно число",
+        "  vms[0] (a).cpu.numa: нужно true или false",
+        "  vms[0] (a).agent: нужен блок с полями",
+        "  vms[0] (a).startup.order: нужно целое число",
+        "  backups[0] (n).schedule: нужна строка; число или yes/no возьмите в кавычки",
+        "  backups[0] (n).prune_backups: нужен блок с полями",
+        "  sdn.zones[0] (a): неизвестный type, допустимы: "
+        "'simple', 'vlan', 'qinq', 'vxlan', 'evpn'",
+        "  sdn.zones[1] (b): не хватает обязательного поля type",
+    ]
 
 
 def test_password_that_looks_like_a_number(tmp_path: Path) -> None:

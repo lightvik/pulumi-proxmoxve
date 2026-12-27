@@ -9,14 +9,14 @@ from . import commands, engine
 from .errors import UserError
 
 _ACTIONS = [
-    questionary.Choice("Deploy          (refresh → preview → up)", value=commands.deploy),
-    questionary.Choice("Preview         (что изменится)", value=commands.preview),
+    questionary.Choice("Deploy          (refresh → preview → up)", commands.deploy),
+    questionary.Choice("Preview         (что изменится)", commands.preview),
     questionary.Choice("Render          (собрать и проверить inventory.yaml)", commands.render),
     questionary.Choice("Refresh         (обновить состояние из Proxmox)", commands.refresh),
-    questionary.Choice("Destroy         (весь стек)", value=commands.destroy),
-    questionary.Choice("Destroy target  (выбранные ресурсы)", value=commands.choose_and_destroy),
-    questionary.Choice("Cancel          (снять блокировку стека)", value=commands.cancel),
-    questionary.Choice("Exit", value="exit"),
+    questionary.Choice("Destroy         (весь стек)", commands.destroy),
+    questionary.Choice("Destroy target  (выбранные ресурсы)", commands.choose_and_destroy),
+    questionary.Choice("Cancel          (снять блокировку стека)", commands.cancel),
+    questionary.Choice("Exit", "exit"),
 ]
 
 

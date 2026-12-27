@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 import jinja2
-import yaml
 
 from .errors import UserError
 from .proxmox_api import TEMPLATE_FUNCTIONS
+from .yaml_reader import read_yaml
 
 
 class _Undefined(jinja2.Undefined):
@@ -20,14 +20,24 @@ class _Undefined(jinja2.Undefined):
     Standard Jinja2 prints it as nothing, and a forgotten variable becomes an empty password.
     """
 
-    def _fail(self, *_args: Any) -> NoReturn:
+    @property
+    def _undefined_message(self) -> str:
         if self._undefined_obj is os.environ:
-            raise jinja2.UndefinedError(f"не задана переменная окружения {self._undefined_name}")
+            return f"не задана переменная окружения {self._undefined_name}"
+        return super()._undefined_message
+
+    def _fail(self, *_args: Any) -> NoReturn:
         self._fail_with_undefined_error()
 
     __str__ = _fail
+    __repr__ = _fail
     __iter__ = _fail
     __len__ = _fail
+
+
+def _not_json(value: Any) -> NoReturn:
+    str(value)  # an undefined value says here what is missing
+    raise TypeError(f"tojson не умеет записывать {type(value).__name__}")
 
 
 def render(template: Path) -> str:
@@ -48,13 +58,9 @@ def render(template: Path) -> str:
     def load_yaml(name: str) -> Any:
         rendered = name.endswith(".j2")
         text = environment.get_template(name).render() if rendered else source(name)[0]
-        try:
-            return yaml.safe_load(text)
-        except yaml.YAMLError as error:
-            mark = getattr(error, "problem_mark", None)
-            place = f", строка {mark.line + 1}" if mark else ""
-            raise UserError(f"{name}{place}: ошибка YAML") from None
+        return read_yaml(text, name)
 
+    environment.policies["json.dumps_kwargs"] = {"sort_keys": True, "default": _not_json}
     environment.globals.update(TEMPLATE_FUNCTIONS)
     environment.globals.update(
         env=os.environ, load_yaml=load_yaml, load_file=lambda name: source(name)[0]
