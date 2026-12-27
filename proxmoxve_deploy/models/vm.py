@@ -6,7 +6,8 @@ from collections import Counter
 from collections.abc import Iterable
 from typing import ClassVar
 
-from pydantic import Field, field_serializer, model_validator
+import yaml
+from pydantic import Field, SecretStr, field_serializer, model_validator
 
 from .base import Datastore, Keep, NoLegacy, Resource, Spec, file_keys
 from .guest import Dns, Guest, IpConfig, Startup, UserAccount
@@ -230,6 +231,15 @@ class Initialization(Spec):
     network_data_file_id: str | None = None
 
 
+def _spoiled_in_yaml(password: SecretStr) -> bool:
+    """Whether the text reads differently when it is put into YAML without quotes."""
+    text = password.get_secret_value()
+    try:
+        return bool(str(yaml.safe_load(f"password: {text}")["password"]) != text)
+    except yaml.YAMLError:
+        return True
+
+
 class Vm(Guest):
     sdk_class: ClassVar[str] = "VmLegacy"
     keepable: ClassVar[tuple[str, ...]] = ("started", "on_boot", "startup")
@@ -298,6 +308,24 @@ class Vm(Guest):
             self.clone.node_name = self.node
         if self.initialization and not self.initialization.datastore:
             self.initialization.datastore = self.disks[0].datastore if self.disks else "local"
+        return self
+
+    @model_validator(mode="after")
+    def _password_reaches_cloud_init(self) -> Vm:
+        """Creating a machine, Proxmox writes the password into the cloud-init YAML as it is. A
+        broken YAML makes cloud-init skip all settings, and nobody reports an error.
+
+        A clone gets the password by an update, which stores a hash. Windows reads it elsewhere.
+        """
+        account = self.initialization.user_account if self.initialization else None
+        windows = self.operating_system and self.operating_system.type.startswith("w")
+        if not account or not account.password or self.clone or windows:
+            return self
+        if _spoiled_in_yaml(account.password):
+            raise ValueError(
+                "Proxmox исказит этот пароль в cloud-init из-за специальных символов: "
+                "возьмите другой или укажите его хеш из команды openssl passwd -6"
+            )
         return self
 
     def ignore_changes(self) -> list[str]:
