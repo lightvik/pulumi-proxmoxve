@@ -144,8 +144,7 @@ def _build() -> dict[str, Any]:
         *namespaces, last = name.split(".")
         function = _function(name, path)
         if not namespaces:
-            # The data sources come in two flavours, templates may use either name.
-            functions[last] = functions[f"{last}_legacy"] = function
+            functions[last] = function
             continue
         target = functions.setdefault(namespaces[0], SimpleNamespace())
         for namespace in namespaces[1:]:
@@ -153,7 +152,6 @@ def _build() -> dict[str, Any]:
                 setattr(target, namespace, SimpleNamespace())
             target = getattr(target, namespace)
         setattr(target, last, function)
-    functions["get_vm2_legacy"] = functions["get_vm"]
     functions["sdn"].get_subnet = _get_subnet
     return functions
 

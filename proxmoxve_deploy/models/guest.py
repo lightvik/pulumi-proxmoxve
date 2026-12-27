@@ -3,15 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Annotated, Any, ClassVar
+from typing import Any, ClassVar
 
 from pydantic import Field, SecretStr, model_validator
 
-from .base import Keep, Resource, Spec, removed
-
-NoHaGroup = Annotated[
-    None, removed("в Proxmox VE 9 нет групп HA: опишите узлы в ha_rules с type: node-affinity")
-]
+from .base import Keep, Resource, Spec
 
 
 class Startup(Spec):
@@ -50,12 +46,10 @@ class Ha(Spec):
     failback: bool | None = None
     auto_rebalance: bool | None = None
     comment: str | None = None
-    group: NoHaGroup = None
 
 
 class HaResource(Resource):
     sdk_class: ClassVar[str] = "Haresource"
-    formerly: ClassVar[str] = "proxmoxve:index/haresourceLegacy:HaresourceLegacy"
     label: ClassVar[str] = "ha-resource-{guest_name}"
 
     guest_name: str = Field(exclude=True)

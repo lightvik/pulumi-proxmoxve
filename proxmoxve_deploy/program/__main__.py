@@ -46,7 +46,6 @@ def main() -> None:
             provider=provider,
             depends_on=[registered[item.resource_name()] for item in dependencies],
             ignore_changes=resource.ignore_changes(),
-            aliases=[pulumi.Alias(type_=resource.formerly)] if resource.formerly else None,
             # Names and IDs in Proxmox are unique: a replacement cannot exist next to the original.
             delete_before_replace=True,
             protect=getattr(resource, "protect", False),

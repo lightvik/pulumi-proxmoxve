@@ -24,7 +24,7 @@ pulumi up ──► program/__main__.py: registers every resource ◄───�
 | `proxmoxve_deploy/program/` | The Pulumi program. Knows nothing about particular resource types |
 | `docs/inventory.yaml.j2` | Reference of every field |
 | `examples/` | Inventories to start from |
-| `tests/compat/` | An inventory and the state the last 8.2.1 release made of it |
+| `tests/compat/` | An inventory and what version 0.0.1 registered for it |
 
 ## Adding a resource or a field
 
@@ -37,7 +37,7 @@ The tests then check the rest: `test_contract.py` compares the models with the S
 
 ## Rules
 
-- **Never change `label`, the project name or the stack name.** They are part of the state: Pulumi would delete the resource and create it again, for a VM together with its disks. If the SDK class changes, set `formerly` to the old type token. `test_compat.py` guards this.
+- **Never change `label`, the project name or the stack name.** They are part of the state: Pulumi would delete the resource and create it again, for a VM together with its disks. If the SDK class changes, register the resource with an alias of the old type. `test_compat.py` guards this: it compares with what version 0.0.1 registered.
 - Messages for the user are in Russian and say what to do. They never contain values from the inventory: those may be secrets.
 - Errors the user can fix are `UserError`. Everything else should fail with a traceback.
 - Mocks accept values that the real provider rejects. Before a release, run `preview` of the reference and `deploy` of a real inventory against a throwaway Proxmox VE.

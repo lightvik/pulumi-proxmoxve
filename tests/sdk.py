@@ -59,14 +59,6 @@ def arguments(directory: Path, class_name: str) -> dict[str, Argument]:
     }
 
 
-def token(path: str) -> str:
-    """Type token of the class, for example `proxmoxve:sdn/zone/simple:Simple`."""
-    directory, name = find(path)
-    module = name[0].lower() + name[1:]
-    package = "/".join(directory.relative_to(ROOT).parts) or "index"
-    return f"proxmoxve:{package}/{module}:{name}"
-
-
 def _kind(node: ast.expr | None) -> str:
     match node:
         case ast.Constant(value=str(text)):

@@ -101,7 +101,7 @@ node_time:
 | `acme.get_plugin` | `plugin` | То же для одного плагина |
 | `apt.get_repository` | `node_name` | `files`, `standard-repos`, `errors` |
 
-`sdn.zone.get_simple`, `sdn.zone.get_vlan`, `sdn.zone.get_qinq`, `sdn.zone.get_vxlan` и `sdn.zone.get_evpn` — то же, что `sdn.get_zone`, а `apt.standard.get_repository` — то же, что `apt.get_repository`. У функций без точки есть второе имя с окончанием `_legacy`: `get_nodes_legacy`.
+`sdn.zone.get_simple`, `sdn.zone.get_vlan`, `sdn.zone.get_qinq`, `sdn.zone.get_vxlan` и `sdn.zone.get_evpn` — то же, что `sdn.get_zone`, а `apt.standard.get_repository` — то же, что `apt.get_repository`.
 
 Для остального есть `proxmox_get(адрес, токен, путь, insecure=False, **параметры)`:
 

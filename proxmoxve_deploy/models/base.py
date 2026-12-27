@@ -11,28 +11,13 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Annotated, Any, ClassVar, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 Keep = Literal["keep"]
 """Leave the setting as it is in Proxmox: it is neither set nor compared."""
 
 Node = Annotated[str, Field(serialization_alias="node_name")]
 Datastore = Annotated[str, Field(serialization_alias="datastore_id")]
-
-
-def removed(hint: str) -> BeforeValidator:
-    """Marks a field of older versions, `Annotated[None, removed(...)]`: using it is an error that
-    says what to do instead."""
-
-    def fail(_value: Any) -> None:
-        raise ValueError(hint)
-
-    return BeforeValidator(fail)
-
-
-NoLegacy = Annotated[
-    None, removed("поле удалено: инструмент сам выбирает актуальный класс ресурса, уберите строку")
-]
 
 
 class Spec(BaseModel):
@@ -54,9 +39,6 @@ class Resource(Spec):
 
     label: ClassVar[str]
     """Pulumi resource name. Part of the state: another name means delete and create again."""
-
-    formerly: ClassVar[str | None] = None
-    """Type token used by older versions, so that Pulumi recognises the existing resource."""
 
     keepable: ClassVar[tuple[str, ...]] = ()
     """Fields that accept `keep`."""

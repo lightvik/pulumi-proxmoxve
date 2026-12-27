@@ -9,7 +9,7 @@ from typing import ClassVar
 import yaml
 from pydantic import Field, SecretStr, field_serializer, model_validator
 
-from .base import Datastore, Keep, NoLegacy, Resource, Spec, file_keys
+from .base import Datastore, Keep, Resource, Spec, file_keys
 from .guest import Dns, Guest, IpConfig, Startup, UserAccount
 
 
@@ -379,7 +379,6 @@ class ClonedVm(Resource):
     """A clone that keeps the hardware of its source."""
 
     sdk_class: ClassVar[str] = "cloned.Vm"
-    formerly: ClassVar[str] = "proxmoxve:cloned/vmLegacy:VmLegacy"
     label: ClassVar[str] = "{name}"
     keepable: ClassVar[tuple[str, ...]] = ("started",)
 
@@ -394,7 +393,6 @@ class ClonedVm(Resource):
     purge_on_destroy: bool | None = None
     delete_unreferenced_disks_on_destroy: bool | None = None
     protect: bool = Field(default=False, exclude=True)
-    legacy: NoLegacy = None
 
     @field_serializer("vmid")
     def _id_is_text(self, vmid: int | None) -> str | None:

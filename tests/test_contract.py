@@ -125,7 +125,7 @@ def _compare(
     offered = sdk.arguments(directory, args_class)
     known = set()
     for name, field in model.model_fields.items():
-        if field.exclude or field.annotation is NoneType:
+        if field.exclude:
             continue
         argument = field.serialization_alias or name
         path = f"{where}{argument}"
@@ -169,10 +169,3 @@ def test_resource_matches_sdk(model: type[Resource]) -> None:
 
 def test_provider_matches_sdk() -> None:
     assert set(_compare(Provider, sdk.ROOT, "ProviderArgs")) == _allowed("Provider")
-
-
-@pytest.mark.parametrize(
-    "model", [m for m in RESOURCES if m.formerly], ids=lambda model: model.__name__
-)
-def test_former_type_exists(model: type[Resource]) -> None:
-    assert model.formerly == sdk.token(f"{model.sdk_class}Legacy")

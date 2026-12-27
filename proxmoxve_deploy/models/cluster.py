@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Annotated, ClassVar
+from typing import ClassVar
 
 from pydantic import ConfigDict, Field, SecretStr, field_serializer, model_validator
 
-from .base import NoLegacy, Resource, Spec, removed
+from .base import Resource, Spec
 from .storage import OciImage
-
-NoRuleId = Annotated[None, removed("поле удалено: имя правила задаёт rule, без него берётся name")]
 
 
 class Pool(Resource):
@@ -39,7 +37,6 @@ class PoolMembership(Resource):
 
 class HaRule(Resource):
     sdk_class: ClassVar[str] = "Harule"
-    formerly: ClassVar[str] = "proxmoxve:index/haruleLegacy:HaruleLegacy"
     label: ClassVar[str] = "ha-rule-{name}"
 
     name: str = Field(exclude=True)
@@ -51,7 +48,6 @@ class HaRule(Resource):
     strict: bool | None = None
     disable: bool | None = None
     comment: str | None = None
-    resource_id: NoRuleId = None
 
     @model_validator(mode="after")
     def _rule_from_name(self) -> HaRule:
@@ -127,7 +123,6 @@ class BackupJob(Resource):
 
 class Replication(Resource):
     sdk_class: ClassVar[str] = "Replication"
-    formerly: ClassVar[str | None] = None
     label: ClassVar[str] = "replication-{name}"
 
     name: str = Field(exclude=True)
@@ -219,7 +214,6 @@ class ClusterOptions(Resource):
 class Mapping(Resource):
     name: str
     comment: str | None = None
-    legacy: NoLegacy = None
 
 
 class PciDevice(Spec):
@@ -233,7 +227,6 @@ class PciDevice(Spec):
 
 class PciMapping(Mapping):
     sdk_class: ClassVar[str] = "hardware.mapping.Pci"
-    formerly: ClassVar[str] = "proxmoxve:hardware/mapping/pciLegacy:PciLegacy"
     label: ClassVar[str] = "hw-mapping-pci-{name}"
 
     mediated_devices: bool | None = None
@@ -252,7 +245,6 @@ class UsbDevice(Spec):
 
 class UsbMapping(Mapping):
     sdk_class: ClassVar[str] = "hardware.mapping.Usb"
-    formerly: ClassVar[str] = "proxmoxve:hardware/mapping/usbLegacy:UsbLegacy"
     label: ClassVar[str] = "hw-mapping-usb-{name}"
 
     maps: list[UsbDevice]
@@ -268,7 +260,6 @@ class NodeDirectory(Spec):
 
 class DirMapping(Mapping):
     sdk_class: ClassVar[str] = "hardware.mapping.Dir"
-    formerly: ClassVar[str] = "proxmoxve:hardware/mapping/dirLegacy:DirLegacy"
     label: ClassVar[str] = "hw-mapping-dir-{name}"
 
     maps: list[NodeDirectory]

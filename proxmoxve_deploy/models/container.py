@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Annotated, ClassVar
+from typing import ClassVar
 
 from pydantic import Field, model_validator
 
-from .base import Keep, Spec, file_keys, removed
+from .base import Keep, Spec, file_keys
 from .guest import Dns, Guest, IpConfig, Startup, UserAccount
-
-NoUsername = Annotated[None, removed("в контейнере настраивается только root: уберите username")]
 
 
 class ContainerCpu(Spec):
@@ -79,16 +77,12 @@ class ContainerOperatingSystem(Spec):
     type: str | None = None
 
 
-class ContainerUserAccount(UserAccount):
-    username: NoUsername = None
-
-
 class ContainerInitialization(Spec):
     hostname: str | None = None
     entrypoint: str | None = None
     dns: Dns | None = None
     ip_configs: list[IpConfig] | None = None
-    user_account: ContainerUserAccount | None = None
+    user_account: UserAccount | None = None
 
 
 class Console(Spec):

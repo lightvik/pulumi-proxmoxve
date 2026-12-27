@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterator
-from typing import Annotated, Any
+from typing import Any
 
 from pydantic import model_validator
 
 from .access import Rbac
 from .acme import Acme
-from .base import Resource, Spec, removed
+from .base import Resource, Spec
 from .cluster import BackupJob, ClusterMisc, HaRule, Pool, Replication
 from .container import Container
 from .firewall import Firewall
@@ -21,10 +21,6 @@ from .sdn import Sdn
 from .storage import Download, Storages, Upload
 from .vm import ClonedVm, Vm
 
-NoHaGroups = Annotated[
-    None, removed("в Proxmox VE 9 нет групп HA: опишите узлы в ha_rules с type: node-affinity")
-]
-
 
 class Inventory(Spec):
     provider: Provider
@@ -33,7 +29,6 @@ class Inventory(Spec):
     cloned_vms: list[ClonedVm] = []
     pools: list[Pool] = []
     ha_rules: list[HaRule] = []
-    ha_groups: NoHaGroups = None
     backups: list[BackupJob] = []
     replications: list[Replication] = []
     rbac: Rbac | None = None
