@@ -22,8 +22,8 @@ from .errors import UserError
 TIMEOUT = 30
 
 _ZONE = "/cluster/sdn/zones/{id}"
-_FABRIC = "/cluster/sdn/fabrics/{id}"
-_FABRIC_NODE = "/cluster/sdn/fabrics/{fabric_id}/nodes/{node_id}"
+_FABRIC = "/cluster/sdn/fabrics/fabric/{id}"
+_FABRIC_NODE = "/cluster/sdn/fabrics/node/{fabric_id}/{node_id}"
 _APT = "/nodes/{node_name}/apt/repositories"
 
 # Names follow the data sources of pulumi-proxmoxve.
@@ -76,7 +76,6 @@ _PATHS = {
     "sdn.zone.get_evpn": _ZONE,
     "sdn.get_vnets": "/cluster/sdn/vnets",
     "sdn.get_vnet": "/cluster/sdn/vnets/{id}",
-    "sdn.get_subnet": "/cluster/sdn/vnets/{vnet}/subnets/{cidr}",
     "sdn.fabric.get_openfabric": _FABRIC,
     "sdn.fabric.get_ospf": _FABRIC,
     "sdn.fabric.node.get_openfabric": _FABRIC_NODE,
@@ -105,6 +104,15 @@ def proxmox_get(
     except OSError as error:
         reason = getattr(error, "reason", error)
         raise UserError(f"Proxmox API: {endpoint} не отвечает: {reason}") from None
+
+
+def _get_subnet(endpoint: str, api_token: str, vnet: str, cidr: str, insecure: bool = False) -> Any:
+    """Proxmox calls a subnet `<zone>-<address>-<mask>`, so find it by the address instead."""
+    path = f"/cluster/sdn/vnets/{urllib.parse.quote(vnet, safe='')}/subnets"
+    for subnet in proxmox_get(endpoint, api_token, path, insecure):
+        if subnet["cidr"] == cidr:
+            return subnet
+    raise UserError(f"Proxmox API: в vnet {vnet} нет подсети {cidr}")
 
 
 def _function(name: str, path: str) -> Callable[..., Any]:
@@ -146,6 +154,7 @@ def _build() -> dict[str, Any]:
             target = getattr(target, namespace)
         setattr(target, last, function)
     functions["get_vm2_legacy"] = functions["get_vm"]
+    functions["sdn"].get_subnet = _get_subnet
     return functions
 
 
