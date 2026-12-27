@@ -97,7 +97,7 @@ vms:
             gateway: fd00::1
       user_account:
         username: admin
-        password: {{ env.VM_PASSWORD | tojson }}
+        password: {{ env.VM_PASSWORD | tojson }}   # или его хеш: openssl passwd -6
         keys:
           - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLE admin@example.lan
     ha:                                         # управление через HA

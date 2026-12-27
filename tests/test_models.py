@@ -46,6 +46,25 @@ def test_cloud_init_drive_location(fields: dict[str, Any], expected: str) -> Non
     assert args["initialization"]["datastore_id"] == expected
 
 
+def with_password(password: str, **fields: Any) -> Vm:
+    return vm(initialization={"user_account": {"password": password}}, **fields)
+
+
+@pytest.mark.parametrize("password", ["a: b", "a #b", "'a", "@a", "yes", "0123", "a\nb", " a"])
+def test_password_that_breaks_cloud_init(password: str) -> None:
+    with pytest.raises(ValidationError, match="openssl passwd -6"):
+        with_password(password)
+    with_password(password, clone={"vm_id": 900})
+    with_password(password, operating_system={"type": "win11"})
+
+
+@pytest.mark.parametrize(
+    "password", ["", "a:b#c", "a'b\"c\\", "1234", "$6$salt$ab/c.d", "длинный пароль"]
+)
+def test_password_that_cloud_init_reads(password: str) -> None:
+    with_password(password)
+
+
 def test_kept_settings_are_neither_set_nor_compared() -> None:
     guest = vm(started="keep", on_boot="keep", startup="keep")
     assert not {"started", "on_boot", "startup"} & guest.sdk_args().keys()
