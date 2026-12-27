@@ -27,6 +27,8 @@ jobs:
 
       - run: ruff format --check .
 
+      - run: mypy
+
       - run: pytest
 
   image:
@@ -39,5 +41,15 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          load: true
+          tags: pulumi-proxmoxve
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Run the image on the example (preview needs no Proxmox)
+        run: |
+          cp examples/minimal/.env.example examples/minimal/.env
+          run() { docker run --rm --env-file examples/minimal/.env -v "$PWD/examples/minimal:/workspace" pulumi-proxmoxve "$@"; }
+          run --version
+          run render
+          run preview

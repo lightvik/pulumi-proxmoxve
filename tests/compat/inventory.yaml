@@ -74,7 +74,6 @@ storages:
     - snippets
     nodes:
     - pve
-    backups: true
     options: vers=4
     preallocation: 'off'
     disable: false
@@ -92,7 +91,6 @@ storages:
     nodes:
     - text
     disable: true
-    backups: true
     preallocation: text
     snapshot_as_volume_chain: true
   lvm:
@@ -142,7 +140,6 @@ storages:
     nodes:
     - text
     disable: true
-    backups: true
   dir:
   - resource_id: local-extra
     path: /mnt/extra
@@ -156,7 +153,6 @@ storages:
     nodes:
     - text
     disable: true
-    backups: true
     preallocation: text
 downloads:
 - name: ubuntu-24-04
@@ -281,14 +277,11 @@ rbac:
   - name: ops-root
     path: /
     role_id: Administrator
-    group_id: ops
+    group_id: admins
     propagate: true
-    user_id: text
-    token_id: text
   - name: alice-storage
     path: /storage/nfs
     role_id: DatastoreUser
-    user_id: alice@pve
     token_id: alice@pve!ci-token
   realm_ldap:
   - name: corp-ldap
@@ -368,10 +361,8 @@ firewall:
       source: text
       dest: text
       sport: text
-      iface: text
       log: text
       macro: text
-      security_group: text
       pos: 1
     - type: in
       action: ACCEPT
@@ -382,9 +373,6 @@ firewall:
     - type: in
       action: DROP
       comment: Drop everything else
-    node_name: text
-    vm_id: 1
-    container_id: 1
   node_firewalls:
   - node: pve1
     enabled: true
