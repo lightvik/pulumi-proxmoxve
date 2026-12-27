@@ -38,15 +38,15 @@ def render() -> None:
 
 def preview() -> None:
     render()
-    engine.select_stack()
+    _open_stack()
     _preview()
 
 
 def deploy(yes: bool = False) -> None:
     _require_terminal(yes)
     render()
-    engine.select_stack()
-    _refresh()
+    _open_stack()
+    _refresh(ask=not yes)
     _preview()
     if not yes and not _confirm("Применить изменения?"):
         return
@@ -54,23 +54,40 @@ def deploy(yes: bool = False) -> None:
     engine.pulumi("up", "--yes", "--skip-preview", "--diff", inventory=INVENTORY)
 
 
-def refresh() -> None:
+def refresh(forget: bool = False) -> None:
     render()
+    _open_stack()
+    _refresh(ask=sys.stdin.isatty(), forget=forget)
+
+
+def resources() -> None:
+    """List what the stack holds, without asking Proxmox."""
     engine.select_stack()
-    _refresh()
+    found = engine.deployed()
+    if not found:
+        console.print("[dim]Стек пуст.[/dim]")
+        return
+    width = max(len(resource.title) for resource in found)
+    for resource in found:
+        mark = "protect" if resource.protect else ""
+        print(f"{resource.title:<{width}}  {mark}".rstrip())
 
 
-def destroy(names: Sequence[str] = (), yes: bool = False) -> None:
+def destroy(names: Sequence[str] = (), yes: bool = False, confirm: str | None = None) -> None:
     """Delete the given resources together with their dependents, or the whole stack."""
-    _require_terminal(yes)
+    if names:
+        if confirm:
+            raise UserError("--confirm — для удаления всего стека, с именами нужен --yes")
+        _require_terminal(yes)
+    ask = sys.stdin.isatty() and not yes and not confirm
     render()
-    engine.select_stack()
-    _refresh()
+    _open_stack()
+    _refresh(ask)
     resources = engine.deployed()
     if names:
-        _destroy_chosen(_find(names, resources), resources, yes)
+        _destroy_chosen(_find(names, resources), resources, ask)
     else:
-        _destroy_all(resources, yes)
+        _destroy_all(resources, ask, confirm)
 
 
 def cancel() -> None:
@@ -103,9 +120,53 @@ def choose_and_destroy() -> None:
         destroy(names)
 
 
-def _refresh() -> None:
+def return_files() -> None:
+    """The container runs as root: give the state it wrote to the owner of the workspace."""
+    directory = engine.state_directory()
+    if directory and directory.is_relative_to(WORKSPACE) and directory.exists():
+        for path in [directory, *directory.rglob("*")]:
+            _give_to_owner(path)
+
+
+def _open_stack() -> None:
+    engine.select_stack()
+    if not engine.has_passphrase():
+        console.print(
+            "[yellow]PULUMI_CONFIG_PASSPHRASE не задана: пароли из pulumi-state/ прочитает любой, "
+            "у кого есть этот каталог. Чтобы задать её, выполните команду "
+            "pulumi stack change-secrets-provider passphrase и впишите ту же фразу в .env[/yellow]"
+        )
+
+
+def _refresh(ask: bool, forget: bool = False) -> None:
+    if engine.is_locked():
+        raise UserError(
+            "Стек занят: сейчас идёт другой запуск или прошлый был прерван. "
+            "Если других запусков нет, выполните cancel"
+        )
+    options = []
+    if names := engine.interrupted():
+        _explain_interrupted(names)
+        if not forget and not (ask and _confirm("Уже проверено, забыть о прерванном создании?")):
+            raise UserError("Когда проверите, выполните refresh --forget")
+        options.append("--clear-pending-creates")
     _rule("Refresh")
-    engine.pulumi("refresh", "--yes", "--skip-preview", "--run-program", inventory=INVENTORY)
+    engine.pulumi(
+        "refresh", "--yes", "--skip-preview", "--run-program", *options, inventory=INVENTORY
+    )
+
+
+def _explain_interrupted(names: list[str]) -> None:
+    lines = "\n".join(escape(f"• {name}") for name in names)
+    console.print(
+        Panel(
+            f"{lines}\n\nПрошлый запуск оборвался, пока создавались эти ресурсы. Есть ли они "
+            "в Proxmox, неизвестно. Проверьте и удалите то, что появилось: deploy создаст их "
+            "заново, и существующие ему помешают.",
+            title="[bold]Создание прервано[/bold]",
+            border_style="yellow",
+        )
+    )
 
 
 def _preview() -> None:
@@ -120,7 +181,7 @@ def _find(names: Sequence[str], resources: list[engine.Deployed]) -> list[engine
 
 
 def _destroy_chosen(
-    chosen: list[engine.Deployed], resources: list[engine.Deployed], yes: bool
+    chosen: list[engine.Deployed], resources: list[engine.Deployed], ask: bool
 ) -> None:
     doomed = engine.with_dependents(chosen, resources)
     if protected := [resource.name for resource in doomed if resource.protect]:
@@ -129,13 +190,13 @@ def _destroy_chosen(
             "Уберите protect: true и выполните deploy"
         )
     _show("Будут удалены", doomed)
-    if yes or _confirm("Удалить?"):
+    if not ask or _confirm("Удалить?"):
         _rule("Destroy")
         targets = [f"--target={resource.urn}" for resource in doomed]
         engine.pulumi("destroy", "--yes", "--skip-preview", *targets, inventory=INVENTORY)
 
 
-def _destroy_all(resources: list[engine.Deployed], yes: bool) -> None:
+def _destroy_all(resources: list[engine.Deployed], ask: bool, confirm: str | None) -> None:
     kept = engine.kept_by_protection(resources)
     doomed = [resource for resource in resources if resource not in kept]
     if kept:
@@ -144,11 +205,19 @@ def _destroy_all(resources: list[engine.Deployed], yes: bool) -> None:
         console.print("[dim]Удалять нечего.[/dim]")
         return
     _show("Будут удалены ВСЕ эти ресурсы", doomed)
-    if not yes:
+    code = engine.code_of(doomed)
+    if ask:
         answer = questionary.text("Введите yes, чтобы удалить:").ask()
         if answer != "yes":
             console.print("[yellow]Отменено.[/yellow]")
             return
+    elif confirm != code:
+        reason = (
+            "Этот код не подходит: стек другой или изменился"
+            if confirm
+            else "Удаление всего стека без вопросов подтверждается кодом"
+        )
+        raise UserError(f"{reason}. Удалить всё, что в списке:\n  destroy --confirm {code}")
     _rule("Destroy")
     engine.pulumi("destroy", "--yes", "--skip-preview", "--exclude-protected", inventory=INVENTORY)
 
@@ -181,6 +250,10 @@ def _write_private(path: Path, text: str) -> None:
     path.touch(mode=0o600)
     path.chmod(0o600)
     path.write_text(text, encoding="utf-8")
-    owner = path.parent.stat()
+    _give_to_owner(path)
+
+
+def _give_to_owner(path: Path) -> None:
+    owner = WORKSPACE.stat()
     with contextlib.suppress(PermissionError):  # not root, or a filesystem without owners
-        os.chown(path, owner.st_uid, owner.st_gid)
+        os.chown(path, owner.st_uid, owner.st_gid, follow_symlinks=False)

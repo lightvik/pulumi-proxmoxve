@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
 import stat
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -31,20 +34,30 @@ class Pulumi:
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
         self.fail: str | None = None
+        self.has_stack = True
+        self.creating: list[str] = []
+
+    def Popen(self, command: list[str], **_options: Any) -> Any:  # noqa: N802 (stands in for it)
+        code = self(command).returncode
+        return type("Process", (), {"wait": lambda _self: code})()
 
     def __call__(self, command: list[str], **_options: Any) -> subprocess.CompletedProcess[str]:
         assert command[0] == "pulumi"
         self.calls.append(command[1:])
+        if command[1:3] == ["stack", "select"] and not self.has_stack:
+            return subprocess.CompletedProcess(command, 255, stdout="", stderr="no stack")
         resources = [{"urn": _urn("proxmox"), "type": "pulumi:providers:proxmoxve"}] + [
             {
                 "urn": _urn(name),
                 "type": "proxmoxve:x:X",
                 "protect": protect,
+                "created": f"2026-12-27T00:00:00Z {name}",
                 "dependencies": [_urn(item) for item in depends_on],
             }
             for name, (depends_on, protect) in STATE.items()
         ]
-        output = json.dumps({"deployment": {"resources": resources}})
+        pending = [{"type": "creating", "resource": {"urn": _urn(name)}} for name in self.creating]
+        output = json.dumps({"deployment": {"resources": resources, "pending_operations": pending}})
         code = 255 if command[1] == self.fail else 0
         return subprocess.CompletedProcess(command, code, stdout=output, stderr="")
 
@@ -57,6 +70,9 @@ class Pulumi:
 def pulumi(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Pulumi:
     fake = Pulumi()
     monkeypatch.setattr(subprocess, "run", fake)
+    monkeypatch.setattr(subprocess, "Popen", fake.Popen)
+    monkeypatch.setenv("PULUMI_CONFIG_PASSPHRASE", "phrase")
+    monkeypatch.setattr(commands, "WORKSPACE", tmp_path)
     monkeypatch.setenv("PULUMI_BACKEND_URL", f"file://{tmp_path}/pulumi-state")
     monkeypatch.setattr(commands, "INVENTORY", tmp_path / "inventory.yaml")
     monkeypatch.setattr(commands, "TEMPLATE", tmp_path / "inventory.yaml.j2")
@@ -93,10 +109,121 @@ def test_broken_inventory_stops_before_pulumi(
     assert "provider.endpoint: не хватает обязательного поля" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("command", ["deploy", "destroy"])
-def test_no_terminal_and_no_yes(pulumi: Pulumi, command: str) -> None:
-    assert main([command]) == 1
+@pytest.mark.parametrize("command", [["deploy"], ["destroy", "web"]])
+def test_no_terminal_and_no_yes(pulumi: Pulumi, command: list[str]) -> None:
+    assert main(command) == 1
     assert pulumi.calls == []
+
+
+def test_new_stack_needs_a_passphrase(
+    pulumi: Pulumi, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pulumi.has_stack = False
+    monkeypatch.setenv("PULUMI_CONFIG_PASSPHRASE", "")
+    assert main(["deploy", "--yes"]) == 1
+    assert pulumi.calls == [["stack", "select", "stack"]]
+    assert "Задайте PULUMI_CONFIG_PASSPHRASE" in capsys.readouterr().out
+
+    monkeypatch.setenv("PULUMI_CONFIG_PASSPHRASE", "phrase")
+    assert main(["deploy", "--yes"]) == 0
+    assert ["stack", "init", "stack"] in pulumi.calls
+
+
+def test_existing_stack_opens_with_an_empty_passphrase(
+    pulumi: Pulumi, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PULUMI_CONFIG_PASSPHRASE", "")
+    assert main(["preview"]) == 0
+    assert "PULUMI_CONFIG_PASSPHRASE не задана" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", [["deploy", "--yes"], ["refresh"], ["destroy", "web", "--yes"]])
+def test_interrupted_creation_stops_the_run(
+    pulumi: Pulumi, capsys: pytest.CaptureFixture[str], command: list[str]
+) -> None:
+    pulumi.creating = ["vm1"]
+    assert main(command) == 1
+    assert pulumi.verbs == []
+    output = capsys.readouterr().out
+    assert "• vm1" in output and "refresh --forget" in output
+
+
+def test_forget_interrupted_creation(pulumi: Pulumi) -> None:
+    assert main(["refresh", "--forget"]) == 0
+    assert "--clear-pending-creates" not in pulumi.calls[-1]
+    pulumi.creating = ["vm1"]
+    assert main(["refresh", "--forget"]) == 0
+    assert "--clear-pending-creates" in pulumi.calls[-1]
+
+
+def test_forget_after_a_question(pulumi: Pulumi, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "stdin", type("Terminal", (), {"isatty": lambda _self: True})())
+    monkeypatch.setattr(commands, "_confirm", lambda _question: agreed)
+    pulumi.creating = ["vm1"]
+    agreed = False
+    assert main(["refresh"]) == 1
+    assert pulumi.verbs == []
+    agreed = True
+    assert main(["refresh"]) == 0
+    assert "--clear-pending-creates" in pulumi.calls[-1]
+
+
+def test_locked_stack(pulumi: Pulumi, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A run in progress also has creations without a result: they must not be forgotten."""
+    lock = tmp_path / "pulumi-state/.pulumi/locks/organization/proxmoxve-project/stack/1.json"
+    lock.parent.mkdir(parents=True)
+    lock.touch()
+    pulumi.creating = ["vm1"]
+    assert main(["refresh", "--forget"]) == 1
+    assert pulumi.verbs == []
+    assert "Стек занят" in capsys.readouterr().out
+    assert main(["preview"]) == 0
+
+
+def test_state_goes_to_the_owner_of_the_workspace(
+    pulumi: Pulumi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "pulumi-state/.pulumi").mkdir(parents=True)
+    (tmp_path / "pulumi-state/link").symlink_to("/etc/passwd")
+    given: dict[Path, bool] = {}
+    monkeypatch.setattr(
+        os, "chown", lambda path, *_owner, follow_symlinks: given.update({path: follow_symlinks})
+    )
+    pulumi.fail = "preview"
+    assert main(["preview"]) == 255
+    state = tmp_path / "pulumi-state"
+    assert given.keys() == {commands.INVENTORY, state, state / ".pulumi", state / "link"}
+    assert not any(given.values())
+
+
+@pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM])
+def test_interrupt_lets_pulumi_finish(tmp_path: Path, number: signal.Signals) -> None:
+    fake = tmp_path / "pulumi"
+    fake.write_text(
+        "#!/bin/sh\n"
+        "[ $1 = stack ] && exit\n"
+        "trap 'sleep 1; echo finished; exit 7' INT\n"
+        "echo ready\n"
+        "while :; do sleep 0.1; done\n"
+    )
+    fake.chmod(0o755)
+    run = "import sys; from proxmoxve_deploy.__main__ import main; sys.exit(main(['pulumi', 'up']))"
+    process = subprocess.Popen(
+        [sys.executable, "-c", run],
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "PYTHONPATH": str(Path(commands.__file__).parent.parent),
+        },
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert process.stdout
+    assert process.stdout.readline() == "ready\n"
+    process.send_signal(number)
+    assert process.communicate(timeout=10)[0] == "finished\n"
+    assert process.returncode == 7
 
 
 def test_exit_code_of_pulumi_is_kept(pulumi: Pulumi) -> None:
@@ -128,12 +255,41 @@ def test_destroy_refuses(
     assert message in capsys.readouterr().out
 
 
+def _code(pulumi: Pulumi, capsys: pytest.CaptureFixture[str], *options: str) -> str:
+    """The code that a refused destroy of the whole stack asks for."""
+    assert main(["destroy", *options]) == 1
+    assert "destroy" not in pulumi.verbs
+    return capsys.readouterr().out.rpartition("--confirm ")[2].strip()
+
+
 def test_destroy_all_shows_what_stays(pulumi: Pulumi, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["destroy", "--yes"]) == 0
+    code = _code(pulumi, capsys)
+    assert main(["destroy", "--confirm", code]) == 0
     assert "--exclude-protected" in pulumi.calls[-1]
     stays, goes = capsys.readouterr().out.split("Будут удалены")
     assert "• db " in stays and "• pool-prod " in stays
     assert "• web " in goes and "• pool-test " in goes
+
+
+def test_destroy_all_needs_the_code_of_this_list(
+    pulumi: Pulumi, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code = _code(pulumi, capsys, "--yes")
+    assert _code(pulumi, capsys, "--confirm", "00000000") == code
+    monkeypatch.setitem(STATE, "db", (("pool-prod",), False))  # would be deleted as well now
+    assert _code(pulumi, capsys, "--confirm", code) != code
+
+
+def test_code_is_not_for_chosen_resources(pulumi: Pulumi) -> None:
+    assert main(["destroy", "web", "--confirm", "00000000"]) == 1
+    assert pulumi.calls == []
+
+
+def test_resources(pulumi: Pulumi, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["resources"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split() for line in lines[2:4]] == [["db", "[X]", "protect"], ["web", "[X]"]]
+    assert pulumi.verbs == []
 
 
 def test_passthrough_leaves_options_to_pulumi(pulumi: Pulumi) -> None:

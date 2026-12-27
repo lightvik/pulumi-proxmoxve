@@ -207,3 +207,17 @@ def test_access_objects_follow_each_other() -> None:
 def test_cycle_is_reported() -> None:
     with pytest.raises(UserError, match="a → b → a"):
         dependencies(vms=[vm("a", 100, clone={"vm_id": 101}), vm("b", 101, clone={"vm_id": 100})])
+
+
+def test_depends_on() -> None:
+    result = dependencies(
+        vms=[vm("app", 101, depends_on=["gateway", "pool-prod"]), vm("gateway", 100)],
+        pools=[{"id": "prod"}],
+    )
+    assert result["app"] == {"gateway", "pool-prod"}
+    assert result["gateway"] == set()
+
+
+def test_depends_on_a_stranger() -> None:
+    with pytest.raises(UserError, match="app: depends_on ссылается на gateway"):
+        dependencies(vms=[vm("app", 101, depends_on=["gateway"])])

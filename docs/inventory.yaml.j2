@@ -120,6 +120,10 @@ vms:
     pool_id: production
     protect: false                              # true — инструмент откажется удалять машину
     protection: false                           # то же, но запрещает сам Proxmox
+    # Создать после этих ресурсов, если порядок не виден из других полей. Есть у любого ресурса.
+    # Имена — как в команде resources: у машин это name, у остальных с приставкой, pool-production.
+    # При удалении порядок обратный: destroy web1 удалит и эту машину.
+    depends_on: [web1]
     # started, on_boot и startup принимают ещё и keep: не менять то, что настроено в Proxmox.
     started: keep                               # true | false | keep
     on_boot: true                               # запускать вместе с узлом
