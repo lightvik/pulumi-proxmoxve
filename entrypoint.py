@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 import json
 import os
-import sys
 import subprocess
+import sys
 
-import yaml
 import jinja2
 import questionary
+import yaml
 from rich.console import Console
 from rich.panel import Panel
 
@@ -282,16 +282,10 @@ def main():
                 choices=[
                     questionary.Choice("Deploy  (preview → up)", value="deploy"),
                     questionary.Choice("Preview only", value="preview"),
-                    questionary.Choice(
-                        "Refresh  (sync state с Proxmox)", value="refresh"
-                    ),
+                    questionary.Choice("Refresh  (sync state с Proxmox)", value="refresh"),
                     questionary.Choice("Destroy        (весь стек)", value="destroy"),
-                    questionary.Choice(
-                        "Destroy target (выбрать ресурсы)", value="destroy_target"
-                    ),
-                    questionary.Choice(
-                        "Cancel         (снять блокировку стека)", value="cancel"
-                    ),
+                    questionary.Choice("Destroy target (выбрать ресурсы)", value="destroy_target"),
+                    questionary.Choice("Cancel         (снять блокировку стека)", value="cancel"),
                     questionary.Choice("Exit", value="exit"),
                 ],
             ).ask()

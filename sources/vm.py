@@ -1,6 +1,5 @@
 import pulumi
 import pulumi_proxmoxve as proxmox
-
 from models import VMSpec
 
 
@@ -96,34 +95,27 @@ def build_vm(
         if spec.initialization.upgrade is not None:
             initialization_args["upgrade"] = spec.initialization.upgrade
         if spec.initialization.user_account:
-            initialization_args["user_account"] = (
-                proxmox.VmLegacyInitializationUserAccountArgs(
-                    username=spec.initialization.user_account.username,
-                    password=spec.initialization.user_account.password,
-                    keys=spec.initialization.user_account.keys,
-                )
+            initialization_args["user_account"] = proxmox.VmLegacyInitializationUserAccountArgs(
+                username=spec.initialization.user_account.username,
+                password=spec.initialization.user_account.password,
+                keys=spec.initialization.user_account.keys,
             )
         if spec.initialization.user_data_file_id:
-            initialization_args["user_data_file_id"] = (
-                spec.initialization.user_data_file_id
-            )
+            initialization_args["user_data_file_id"] = spec.initialization.user_data_file_id
         if spec.initialization.vendor_data_file_id:
-            initialization_args["vendor_data_file_id"] = (
-                spec.initialization.vendor_data_file_id
-            )
+            initialization_args["vendor_data_file_id"] = spec.initialization.vendor_data_file_id
         if spec.initialization.meta_data_file_id:
-            initialization_args["meta_data_file_id"] = (
-                spec.initialization.meta_data_file_id
-            )
+            initialization_args["meta_data_file_id"] = spec.initialization.meta_data_file_id
         if spec.initialization.network_data_file_id:
-            initialization_args["network_data_file_id"] = (
-                spec.initialization.network_data_file_id
-            )
+            initialization_args["network_data_file_id"] = spec.initialization.network_data_file_id
         initialization = proxmox.VmLegacyInitializationArgs(**initialization_args)
 
-    ignore_changes = [
-        f"disks[{i}].speed" for i, d in enumerate(spec.disks) if not d.speed
-    ] + ["ipv4Addresses", "ipv6Addresses", "networkInterfaceNames", "macAddresses"]
+    ignore_changes = [f"disks[{i}].speed" for i, d in enumerate(spec.disks) if not d.speed] + [
+        "ipv4Addresses",
+        "ipv6Addresses",
+        "networkInterfaceNames",
+        "macAddresses",
+    ]
     opts = pulumi.ResourceOptions(
         provider=provider,
         depends_on=depends_on or [],
@@ -195,9 +187,7 @@ def build_vm(
         enabled=spec.cdrom.enabled if spec.cdrom else None,
     )
     if spec.delete_unreferenced_disks_on_destroy is not None:
-        vm_args["delete_unreferenced_disks_on_destroy"] = (
-            spec.delete_unreferenced_disks_on_destroy
-        )
+        vm_args["delete_unreferenced_disks_on_destroy"] = spec.delete_unreferenced_disks_on_destroy
     if spec.efi_disk:
         vm_args["efi_disk"] = proxmox.VmLegacyEfiDiskArgs(
             datastore_id=spec.efi_disk.datastore_id,
@@ -262,8 +252,7 @@ def build_vm(
         vm_args["scsi_hardware"] = spec.scsi_hardware
     if spec.serial_devices is not None:
         vm_args["serial_devices"] = [
-            proxmox.VmLegacySerialDeviceArgs(device=s.device)
-            for s in spec.serial_devices
+            proxmox.VmLegacySerialDeviceArgs(device=s.device) for s in spec.serial_devices
         ]
     if spec.smbios:
         vm_args["smbios"] = proxmox.VmLegacySmbiosArgs(

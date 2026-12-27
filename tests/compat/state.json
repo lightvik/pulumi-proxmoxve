@@ -1,0 +1,1831 @@
+{
+ "acl-alice-storage": {
+  "ignore_changes": [],
+  "inputs": {
+   "path": "/storage/nfs",
+   "roleId": "DatastoreUser",
+   "tokenId": "alice@pve!ci-token",
+   "userId": "alice@pve"
+  },
+  "type": "proxmoxve:index/aclLegacy:AclLegacy"
+ },
+ "acl-ops-root": {
+  "ignore_changes": [],
+  "inputs": {
+   "groupId": "ops",
+   "path": "/",
+   "propagate": true,
+   "roleId": "Administrator",
+   "tokenId": "text",
+   "userId": "text"
+  },
+  "type": "proxmoxve:index/aclLegacy:AclLegacy"
+ },
+ "acme-account-letsencrypt": {
+  "ignore_changes": [],
+  "inputs": {
+   "contact": "mailto:admin@example.com",
+   "directory": "https://acme.zerossl.com/v2/DV90",
+   "eabHmacKey": {
+    "$secret": "hmac-xxxx"
+   },
+   "eabKid": {
+    "$secret": "kid-xxxx"
+   },
+   "name": "letsencrypt",
+   "tos": "https://letsencrypt.org/documents/LE-SA-v1.3-September-21-2022.pdf"
+  },
+  "type": "proxmoxve:acme/account:Account"
+ },
+ "acme-cert-pve-main": {
+  "ignore_changes": [],
+  "inputs": {
+   "account": "letsencrypt",
+   "domains": [
+    {
+     "alias": "_acme-challenge.example.com",
+     "domain": "pve.example.com",
+     "plugin": "cloudflare"
+    },
+    {
+     "domain": "pve2.example.com",
+     "plugin": "cloudflare"
+    }
+   ],
+   "force": false,
+   "nodeName": "pve"
+  },
+  "type": "proxmoxve:acme/certificate:Certificate"
+ },
+ "acme-dns-plugin-cloudflare": {
+  "ignore_changes": [],
+  "inputs": {
+   "api": "dns",
+   "data": {
+    "CF_DNS_API_TOKEN": "env-CF_TOKEN",
+    "CF_ZONE_API_TOKEN": "..."
+   },
+   "digest": "text",
+   "disable": false,
+   "plugin": "cloudflare",
+   "validationDelay": 30
+  },
+  "type": "proxmoxve:acme/dns/plugin:Plugin"
+ },
+ "acme-dns-plugin-route53": {
+  "ignore_changes": [],
+  "inputs": {
+   "api": "dns",
+   "data": {
+    "AWS_ACCESS_KEY_ID": "env-AWS_KEY_ID",
+    "AWS_REGION": "eu-central-1",
+    "AWS_SECRET_ACCESS_KEY": "env-AWS_SECRET"
+   },
+   "plugin": "route53"
+  },
+  "type": "proxmoxve:acme/dns/plugin:Plugin"
+ },
+ "app01": {
+  "ignore_changes": [],
+  "inputs": {
+   "clone": {
+    "bandwidthLimit": 100,
+    "full": true,
+    "poolId": "production",
+    "retries": 3,
+    "snapshotName": "snap1",
+    "sourceNodeName": "pve",
+    "sourceVmId": 9000,
+    "targetDatastore": "local-zfs",
+    "targetFormat": "raw"
+   },
+   "deleteUnreferencedDisksOnDestroy": false,
+   "description": "Managed by Pulumi",
+   "nodeName": "pve",
+   "purgeOnDestroy": false,
+   "started": true,
+   "stopOnDestroy": true,
+   "tags": [
+    "pulumi",
+    "app"
+   ]
+  },
+  "type": "proxmoxve:cloned/vmLegacy:VmLegacy"
+ },
+ "apt-repository-ceph-no-subscription": {
+  "ignore_changes": [],
+  "inputs": {
+   "enabled": false,
+   "filePath": "/etc/apt/sources.list.d/ceph.list",
+   "index": 0,
+   "node": "pve"
+  },
+  "type": "proxmoxve:apt/repository:Repository"
+ },
+ "apt-repository-pve-no-subscription": {
+  "ignore_changes": [],
+  "inputs": {
+   "enabled": true,
+   "filePath": "/etc/apt/sources.list.d/pve-install-repo.list",
+   "index": 0,
+   "node": "pve"
+  },
+  "type": "proxmoxve:apt/repository:Repository"
+ },
+ "backup-job-nightly-backup": {
+  "ignore_changes": [],
+  "inputs": {
+   "all": true,
+   "bwlimit": 0,
+   "compress": "zstd",
+   "enabled": true,
+   "excludePaths": [
+    "/tmp",
+    "/var/cache"
+   ],
+   "fleecing": {
+    "enabled": true,
+    "storage": "fast-storage"
+   },
+   "ionice": 7,
+   "lockwait": 180,
+   "mailnotification": "failure",
+   "mailtos": [
+    "admin@example.com"
+   ],
+   "mode": "snapshot",
+   "node": "pve1",
+   "notesTemplate": "{{guestname}} на {{node}}",
+   "pbsChangeDetectionMode": "text",
+   "performance": {
+    "maxWorkers": 2,
+    "pbsEntriesMax": 0
+   },
+   "pigz": 0,
+   "pool": "production",
+   "protected": false,
+   "pruneBackups": {
+    "keep-daily": "7",
+    "keep-monthly": "3",
+    "keep-weekly": "4"
+   },
+   "remove": true,
+   "repeatMissed": false,
+   "resourceId": "text",
+   "schedule": "0 2 * * *",
+   "script": "/usr/local/bin/backup-hook.sh",
+   "starttime": "text",
+   "stdexcludes": true,
+   "stopwait": 10,
+   "storage": "backup-storage",
+   "tmpdir": "/var/tmp/proxmox",
+   "vmids": [
+    "100",
+    "101",
+    "200"
+   ],
+   "zstd": 1
+  },
+  "type": "proxmoxve:backup/job:Job"
+ },
+ "bridge-pve-vmbr1": {
+  "ignore_changes": [],
+  "inputs": {
+   "address": "10.10.0.1/24",
+   "address6": "fd00::1/64",
+   "autostart": true,
+   "comment": "Internal network",
+   "gateway": "10.10.0.254",
+   "gateway6": "fd00::1",
+   "mtu": 1500,
+   "name": "vmbr1",
+   "nodeName": "pve",
+   "ports": [
+    "ens19"
+   ],
+   "timeoutReload": 100,
+   "vlanAware": true
+  },
+  "type": "proxmoxve:network/linux/bridge:Bridge"
+ },
+ "cluster-firewall": {
+  "ignore_changes": [],
+  "inputs": {
+   "ebtables": false,
+   "enabled": true,
+   "forwardPolicy": "DROP",
+   "inputPolicy": "DROP",
+   "logRatelimit": {
+    "burst": 5,
+    "enabled": true,
+    "rate": "1/second"
+   },
+   "outputPolicy": "ACCEPT"
+  },
+  "type": "proxmoxve:cluster/firewallLegacy:FirewallLegacy"
+ },
+ "cluster-options": {
+  "ignore_changes": [],
+  "inputs": {
+   "bandwidthLimitClone": 0,
+   "bandwidthLimitDefault": 0,
+   "bandwidthLimitMigration": 0,
+   "bandwidthLimitMove": 0,
+   "bandwidthLimitRestore": 0,
+   "console": "html5",
+   "crsHa": "static",
+   "crsHaRebalanceOnStart": false,
+   "description": "My Proxmox Cluster",
+   "emailFrom": "admin@example.com",
+   "haShutdownPolicy": "conditional",
+   "httpProxy": "http://proxy.example.com:3128",
+   "keyboard": "en-us",
+   "language": "en",
+   "macPrefix": "BC:24:11",
+   "maxWorkers": 5,
+   "migrationCidr": "10.0.0.0/8",
+   "migrationType": "secure",
+   "nextId": {
+    "lower": 100,
+    "upper": 999999999
+   },
+   "notify": {
+    "haFencingMode": "always",
+    "haFencingTarget": "",
+    "packageUpdates": "auto",
+    "packageUpdatesTarget": "",
+    "replication": "always",
+    "replicationTarget": ""
+   }
+  },
+  "type": "proxmoxve:cluster/options:Options"
+ },
+ "dns-pve": {
+  "ignore_changes": [],
+  "inputs": {
+   "domain": "example.local",
+   "nodeName": "pve",
+   "servers": [
+    "1.1.1.1",
+    "8.8.8.8"
+   ]
+  },
+  "type": "proxmoxve:index/dnsLegacy:DnsLegacy"
+ },
+ "download-ubuntu-24-04": {
+  "ignore_changes": [],
+  "inputs": {
+   "checksum": "sha256:abc...",
+   "checksumAlgorithm": "sha256",
+   "contentType": "iso",
+   "datastoreId": "local",
+   "decompressionAlgorithm": "gz",
+   "fileName": "ubuntu-24.04-live-server-amd64.iso",
+   "nodeName": "pve",
+   "overwrite": false,
+   "url": "https://releases.ubuntu.com/24.04/ubuntu-24.04.1-live-server-amd64.iso",
+   "verify": true
+  },
+  "type": "proxmoxve:download/file:File"
+ },
+ "full-reference.example.com": {
+  "ignore_changes": [
+   "ipv4Addresses",
+   "ipv6Addresses",
+   "macAddresses",
+   "networkInterfaceNames"
+  ],
+  "inputs": {
+   "acpi": true,
+   "agent": {
+    "enabled": true,
+    "timeout": "30s",
+    "trim": true,
+    "type": "virtio",
+    "waitForIp": {
+     "ipv4": true,
+     "ipv6": false
+    }
+   },
+   "amdSev": {
+    "allowSmt": false,
+    "kernelHashes": false,
+    "noDebug": false,
+    "noKeySharing": false,
+    "type": "std"
+   },
+   "audioDevice": {
+    "device": "intel-hda",
+    "driver": "spice",
+    "enabled": true
+   },
+   "bios": "seabios",
+   "bootOrders": [
+    "scsi0",
+    "net0"
+   ],
+   "cdrom": {
+    "enabled": true,
+    "fileId": "local:iso/ubuntu.iso",
+    "interface": "ide3"
+   },
+   "clone": {
+    "datastoreId": "local-zfs",
+    "full": true,
+    "nodeName": "pve",
+    "retries": 3,
+    "vmId": 9000
+   },
+   "cpu": {
+    "affinity": "0-3",
+    "architecture": "x86_64",
+    "cores": 4,
+    "hotplugged": 0,
+    "limit": 0,
+    "numa": false,
+    "sockets": 1,
+    "type": "host"
+   },
+   "deleteUnreferencedDisksOnDestroy": false,
+   "description": "text",
+   "disks": [
+    {
+     "aio": "io_uring",
+     "backup": true,
+     "cache": "none",
+     "datastoreId": "local-lvm",
+     "discard": "on",
+     "fileFormat": "raw",
+     "fileId": "local:iso/disk.img",
+     "importFrom": "local:import/disk.qcow2",
+     "interface": "scsi0",
+     "iothread": false,
+     "pathInDatastore": "",
+     "replicate": true,
+     "serial": "deadbeef",
+     "size": 50,
+     "speed": {
+      "iopsRead": 5000,
+      "iopsReadBurstable": 10000,
+      "iopsWrite": 2000,
+      "iopsWriteBurstable": 4000,
+      "read": 200,
+      "readBurstable": 400,
+      "write": 100,
+      "writeBurstable": 200
+     },
+     "ssd": true
+    }
+   ],
+   "efiDisk": {
+    "datastoreId": "local-lvm",
+    "fileFormat": "raw",
+    "preEnrolledKeys": false,
+    "type": "4m"
+   },
+   "hookScriptFileId": "local:snippets/hook.sh",
+   "hostpcis": [
+    {
+     "device": "hostpci0",
+     "id": "0000:01:00.0",
+     "mapping": "gpu-nvidia",
+     "mdev": "nvidia-222",
+     "pcie": true,
+     "romFile": "",
+     "rombar": true,
+     "xvga": false
+    }
+   ],
+   "hotplug": "network,disk,usb",
+   "initialization": {
+    "datastoreId": "local-lvm",
+    "dns": {
+     "domain": "example.lan",
+     "servers": [
+      "1.1.1.1",
+      "8.8.8.8"
+     ]
+    },
+    "fileFormat": "raw",
+    "interface": "ide2",
+    "ipConfigs": [
+     {
+      "ipv4": {
+       "address": "10.0.0.10/24",
+       "gateway": "10.0.0.1"
+      },
+      "ipv6": {
+       "address": "fd00::10/64",
+       "gateway": "fd00::1"
+      }
+     }
+    ],
+    "metaDataFileId": "local:snippets/meta.yaml",
+    "networkDataFileId": "local:snippets/network.yaml",
+    "type": "nocloud",
+    "upgrade": true,
+    "userAccount": {
+     "keys": [
+      "text"
+     ],
+     "password": "text",
+     "username": "text"
+    },
+    "userDataFileId": "local:snippets/cloud-init.yaml",
+    "vendorDataFileId": "local:snippets/vendor.yaml"
+   },
+   "keyboardLayout": "en-us",
+   "machine": "q35",
+   "memory": {
+    "dedicated": 4096,
+    "floating": 1024,
+    "keepHugepages": false,
+    "shared": 0
+   },
+   "migrate": false,
+   "name": "full-reference.example.com",
+   "networkDevices": [
+    {
+     "bridge": "vmbr0",
+     "disconnected": false,
+     "enabled": true,
+     "firewall": false,
+     "macAddress": "52:54:00:12:34:56",
+     "model": "virtio",
+     "mtu": 1500,
+     "queues": 1,
+     "rateLimit": 125,
+     "trunks": "10;20;30",
+     "vlanId": 100
+    }
+   ],
+   "nodeName": "pve",
+   "numas": [
+    {
+     "cpus": "0-3",
+     "device": "numa0",
+     "hostnodes": "0",
+     "memory": 4096,
+     "policy": "bind"
+    }
+   ],
+   "onBoot": true,
+   "operatingSystem": {
+    "type": "l26"
+   },
+   "poolId": "production",
+   "protection": false,
+   "purgeOnDestroy": false,
+   "reboot": false,
+   "rebootAfterUpdate": false,
+   "rngs": [
+    {
+     "maxBytes": 1024,
+     "period": 1000,
+     "source": "/dev/urandom"
+    }
+   ],
+   "scsiHardware": "virtio-scsi-pci",
+   "serialDevices": [
+    {
+     "device": "socket"
+    }
+   ],
+   "smbios": {
+    "family": "Server",
+    "manufacturer": "Acme Corp",
+    "product": "MyVM",
+    "serial": "SN0001",
+    "sku": "SKU-001",
+    "uuid": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+    "version": "1.0"
+   },
+   "started": true,
+   "startup": {
+    "downDelay": 60,
+    "order": 1,
+    "upDelay": 30
+   },
+   "stopOnDestroy": true,
+   "tabletDevice": true,
+   "tags": [
+    "pulumi",
+    "env:prod"
+   ],
+   "template": false,
+   "timeoutClone": 1800,
+   "timeoutCreate": 1800,
+   "timeoutMigrate": 1800,
+   "timeoutMoveDisk": 1800,
+   "timeoutReboot": 300,
+   "timeoutShutdownVm": 300,
+   "timeoutStartVm": 300,
+   "timeoutStopVm": 300,
+   "tpmState": {
+    "datastoreId": "local-lvm",
+    "version": "v2.0"
+   },
+   "usbs": [
+    {
+     "host": "1050:0407",
+     "mapping": "yubi-key",
+     "usb3": true
+    }
+   ],
+   "vga": {
+    "clipboard": "vnc",
+    "memory": 16,
+    "type": "std"
+   },
+   "virtiofs": [
+    {
+     "cache": "auto",
+     "directIo": false,
+     "exposeAcl": false,
+     "exposeXattr": false,
+     "mapping": "data-dir"
+    }
+   ],
+   "vmId": 100,
+   "watchdog": {
+    "action": "reset",
+    "enabled": true,
+    "model": "i6300esb"
+   }
+  },
+  "type": "proxmoxve:index/vmLegacy:VmLegacy"
+ },
+ "fw-alias-backup-net": {
+  "ignore_changes": [],
+  "inputs": {
+   "cidr": "192.168.100.0/24",
+   "comment": "Backup network",
+   "name": "backup-net",
+   "nodeName": "pve1",
+   "vmId": 100
+  },
+  "type": "proxmoxve:firewall/aliasLegacy:AliasLegacy"
+ },
+ "fw-alias-my-database": {
+  "ignore_changes": [],
+  "inputs": {
+   "cidr": "10.0.1.50",
+   "comment": "Main database server",
+   "containerId": 1,
+   "name": "my-database",
+   "nodeName": "text",
+   "vmId": 1
+  },
+  "type": "proxmoxve:firewall/aliasLegacy:AliasLegacy"
+ },
+ "fw-ipset-trusted-hosts": {
+  "ignore_changes": [],
+  "inputs": {
+   "cidrs": [
+    {
+     "comment": "Office network",
+     "name": "10.10.0.0/24",
+     "nomatch": true
+    },
+    {
+     "comment": "Admin workstation",
+     "name": "192.168.1.100"
+    },
+    {
+     "name": "10.99.0.0/24",
+     "nomatch": true
+    }
+   ],
+   "comment": "Trusted management hosts",
+   "containerId": 1,
+   "name": "trusted-hosts",
+   "nodeName": "text",
+   "vmId": 1
+  },
+  "type": "proxmoxve:firewall/ipsetLegacy:IpsetLegacy"
+ },
+ "fw-options-vm100-fw": {
+  "ignore_changes": [],
+  "inputs": {
+   "containerId": 1,
+   "dhcp": false,
+   "enabled": true,
+   "inputPolicy": "DROP",
+   "ipfilter": true,
+   "logLevelIn": "nolog",
+   "logLevelOut": "nolog",
+   "macfilter": true,
+   "ndp": true,
+   "nodeName": "pve1",
+   "outputPolicy": "ACCEPT",
+   "radv": true,
+   "vmId": 100
+  },
+  "type": "proxmoxve:firewall/optionsLegacy:OptionsLegacy"
+ },
+ "fw-rules-vm100-rules": {
+  "ignore_changes": [],
+  "inputs": {
+   "containerId": 200,
+   "nodeName": "pve1",
+   "rules": [
+    {
+     "action": "ACCEPT",
+     "comment": "SSH from trusted",
+     "dport": "22",
+     "enabled": true,
+     "proto": "tcp",
+     "source": "+trusted-hosts",
+     "type": "in"
+    },
+    {
+     "securityGroup": "web-servers",
+     "type": "in"
+    },
+    {
+     "action": "ACCEPT",
+     "comment": "Allow all outbound",
+     "type": "out"
+    }
+   ],
+   "vmId": 100
+  },
+  "type": "proxmoxve:firewall/rulesLegacy:RulesLegacy"
+ },
+ "fw-security-group-web-servers": {
+  "ignore_changes": [],
+  "inputs": {
+   "comment": "Web server firewall rules",
+   "containerId": 1,
+   "name": "web-servers",
+   "nodeName": "text",
+   "rules": [
+    {
+     "action": "ACCEPT",
+     "comment": "Allow HTTP/HTTPS",
+     "dest": "text",
+     "dport": "80,443",
+     "enabled": true,
+     "iface": "text",
+     "log": "text",
+     "macro": "text",
+     "pos": 1,
+     "proto": "tcp",
+     "securityGroup": "text",
+     "source": "text",
+     "sport": "text",
+     "type": "in"
+    },
+    {
+     "action": "ACCEPT",
+     "comment": "Allow SSH from trusted",
+     "dport": "22",
+     "proto": "tcp",
+     "source": "+trusted-hosts",
+     "type": "in"
+    },
+    {
+     "action": "DROP",
+     "comment": "Drop everything else",
+     "type": "in"
+    }
+   ],
+   "vmId": 1
+  },
+  "type": "proxmoxve:cluster/firewall/security/groupLegacy:GroupLegacy"
+ },
+ "group-ops-team": {
+  "ignore_changes": [],
+  "inputs": {
+   "acls": [
+    {
+     "path": "/vms",
+     "propagate": true,
+     "roleId": "VMOperator"
+    }
+   ],
+   "comment": "Operations team",
+   "groupId": "ops"
+  },
+  "type": "proxmoxve:index/groupLegacy:GroupLegacy"
+ },
+ "ha-resource-full-reference.example.com": {
+  "ignore_changes": [],
+  "inputs": {
+   "comment": "Critical production VM",
+   "maxRelocate": 1,
+   "maxRestart": 2,
+   "resourceId": "vm:100",
+   "state": "started"
+  },
+  "type": "proxmoxve:index/haresourceLegacy:HaresourceLegacy"
+ },
+ "ha-rule-fence-rule-1": {
+  "ignore_changes": [],
+  "inputs": {
+   "affinity": "required",
+   "comment": "GPU node fencing",
+   "disable": false,
+   "nodes": {
+    "pve1": 100,
+    "pve2": 50
+   },
+   "resources": [
+    "vm:100",
+    "ct:200"
+   ],
+   "rule": "my-fence-rule-name",
+   "strict": false,
+   "type": "node-affinity"
+  },
+  "type": "proxmoxve:index/haruleLegacy:HaruleLegacy"
+ },
+ "hosts-pve": {
+  "ignore_changes": [],
+  "inputs": {
+   "entry": [
+    {
+     "address": "10.0.0.1",
+     "hostnames": [
+      "pve.example.local",
+      "pve"
+     ]
+    },
+    {
+     "address": "10.0.0.2",
+     "hostnames": [
+      "storage.example.local"
+     ]
+    }
+   ],
+   "nodeName": "pve"
+  },
+  "type": "proxmoxve:index/hostsLegacy:HostsLegacy"
+ },
+ "hw-mapping-dir-data-dir": {
+  "ignore_changes": [],
+  "inputs": {
+   "comment": "Shared data directory",
+   "maps": [
+    {
+     "node": "pve",
+     "path": "/mnt/data"
+    }
+   ],
+   "name": "data-dir"
+  },
+  "type": "proxmoxve:hardware/mapping/dir:Dir"
+ },
+ "hw-mapping-pci-gpu-nvidia": {
+  "ignore_changes": [],
+  "inputs": {
+   "comment": "NVIDIA RTX 3090 passthrough",
+   "maps": [
+    {
+     "comment": "Primary GPU",
+     "id": "0000:01:00.0",
+     "iommuGroup": 1,
+     "node": "pve",
+     "path": "0000:01:00.0",
+     "subsystemId": "10de:1e04"
+    }
+   ],
+   "mediatedDevices": false,
+   "name": "gpu-nvidia"
+  },
+  "type": "proxmoxve:hardware/mapping/pci:Pci"
+ },
+ "hw-mapping-usb-yubi-key": {
+  "ignore_changes": [],
+  "inputs": {
+   "comment": "YubiKey security token",
+   "maps": [
+    {
+     "comment": "YubiKey 5",
+     "id": "1050:0407",
+     "node": "pve",
+     "path": "1-1.2"
+    }
+   ],
+   "name": "yubi-key"
+  },
+  "type": "proxmoxve:hardware/mapping/usb:Usb"
+ },
+ "keep": {
+  "ignore_changes": [
+   "ipv4Addresses",
+   "ipv6Addresses",
+   "macAddresses",
+   "networkInterfaceNames",
+   "onBoot",
+   "started",
+   "startup"
+  ],
+  "inputs": {
+   "agent": {
+    "enabled": true,
+    "timeout": "10s",
+    "trim": true,
+    "type": "virtio"
+   },
+   "bios": "seabios",
+   "cdrom": {
+    "fileId": "none",
+    "interface": "ide0"
+   },
+   "cpu": {
+    "cores": 2,
+    "type": "host"
+   },
+   "description": "",
+   "disks": [],
+   "memory": {
+    "dedicated": 2048
+   },
+   "name": "keep",
+   "networkDevices": [
+    {
+     "bridge": "vmbr0",
+     "firewall": true,
+     "model": "virtio"
+    }
+   ],
+   "nodeName": "pve",
+   "tags": [
+    "pulumi"
+   ],
+   "vmId": 190
+  },
+  "type": "proxmoxve:index/vmLegacy:VmLegacy"
+ },
+ "keep-clone": {
+  "ignore_changes": [
+   "started"
+  ],
+  "inputs": {
+   "clone": {
+    "sourceVmId": 9000
+   },
+   "nodeName": "pve"
+  },
+  "type": "proxmoxve:cloned/vmLegacy:VmLegacy"
+ },
+ "keep-ct": {
+  "ignore_changes": [
+   "startOnBoot",
+   "started",
+   "startup"
+  ],
+  "inputs": {
+   "cpu": {
+    "cores": 1
+   },
+   "description": "",
+   "disk": {
+    "datastoreId": "local",
+    "size": 4
+   },
+   "initialization": {
+    "hostname": "keep-ct"
+   },
+   "memory": {
+    "dedicated": 512
+   },
+   "networkInterfaces": [
+    {
+     "bridge": "vmbr0",
+     "firewall": true,
+     "name": "eth0"
+    }
+   ],
+   "nodeName": "pve",
+   "tags": [
+    "pulumi"
+   ],
+   "vmId": 290
+  },
+  "type": "proxmoxve:index/containerLegacy:ContainerLegacy"
+ },
+ "metrics-server-graphite-main": {
+  "ignore_changes": [],
+  "inputs": {
+   "graphitePath": "proxmox",
+   "graphiteProto": "tcp",
+   "name": "graphite-main",
+   "port": 2003,
+   "server": "graphite.example.com",
+   "type": "graphite"
+  },
+  "type": "proxmoxve:metrics/server:Server"
+ },
+ "metrics-server-influxdb-main": {
+  "ignore_changes": [],
+  "inputs": {
+   "disable": false,
+   "graphitePath": "text",
+   "graphiteProto": "text",
+   "influxApiPathPrefix": "",
+   "influxBucket": "proxmox",
+   "influxDbProto": "https",
+   "influxMaxBodySize": 25000000,
+   "influxOrganization": "myorg",
+   "influxToken": {
+    "$secret": "mytoken123"
+   },
+   "influxVerify": true,
+   "mtu": 1500,
+   "name": "influxdb-main",
+   "opentelemetryCompression": "text",
+   "opentelemetryHeaders": {
+    "$secret": "text"
+   },
+   "opentelemetryMaxBodySize": 1,
+   "opentelemetryPath": "text",
+   "opentelemetryProto": "text",
+   "opentelemetryResourceAttributes": "text",
+   "opentelemetryTimeout": 1,
+   "opentelemetryVerifySsl": true,
+   "port": 8086,
+   "server": "influxdb.example.com",
+   "timeout": 1,
+   "type": "influxdb"
+  },
+  "type": "proxmoxve:metrics/server:Server"
+ },
+ "myvm.example.com": {
+  "ignore_changes": [
+   "disks[0].speed",
+   "ipv4Addresses",
+   "ipv6Addresses",
+   "macAddresses",
+   "networkInterfaceNames"
+  ],
+  "inputs": {
+   "agent": {
+    "enabled": true,
+    "timeout": "10s",
+    "trim": true,
+    "type": "virtio"
+   },
+   "bios": "ovmf",
+   "bootOrders": [
+    "scsi0"
+   ],
+   "cdrom": {
+    "fileId": "none",
+    "interface": "ide0"
+   },
+   "cpu": {
+    "cores": 2,
+    "type": "host"
+   },
+   "description": "",
+   "disks": [
+    {
+     "datastoreId": "local-lvm",
+     "discard": "on",
+     "importFrom": "local:import/disk.qcow2",
+     "interface": "scsi0",
+     "size": 20,
+     "ssd": true
+    }
+   ],
+   "efiDisk": {
+    "datastoreId": "local-lvm",
+    "preEnrolledKeys": false
+   },
+   "machine": "q35",
+   "memory": {
+    "dedicated": 2048
+   },
+   "name": "myvm.example.com",
+   "networkDevices": [
+    {
+     "bridge": "vmbr0",
+     "firewall": true,
+     "model": "virtio"
+    }
+   ],
+   "nodeName": "pve",
+   "onBoot": true,
+   "started": true,
+   "tags": [
+    "pulumi"
+   ],
+   "vmId": 101
+  },
+  "type": "proxmoxve:index/vmLegacy:VmLegacy"
+ },
+ "node-cert-pve-custom": {
+  "ignore_changes": [],
+  "inputs": {
+   "certificate": "x",
+   "certificateChain": "x",
+   "nodeName": "pve",
+   "overwrite": true,
+   "privateKey": {
+    "$secret": "env-PVE_PRIVATE_KEY"
+   }
+  },
+  "type": "proxmoxve:index/certificateLegacy:CertificateLegacy"
+ },
+ "node-firewall-pve1": {
+  "ignore_changes": [],
+  "inputs": {
+   "enabled": true,
+   "logLevelForward": "nolog",
+   "logLevelIn": "nolog",
+   "logLevelOut": "nolog",
+   "ndp": true,
+   "nfConntrackMax": 262144,
+   "nfConntrackTcpTimeoutEstablished": 432000,
+   "nftables": false,
+   "nodeName": "pve1",
+   "nosmurfs": true,
+   "smurfLogLevel": "text",
+   "tcpFlagsLogLevel": "text"
+  },
+  "type": "proxmoxve:node/firewall:Firewall"
+ },
+ "oci-image-alpine-latest": {
+  "ignore_changes": [],
+  "inputs": {
+   "datastoreId": "local",
+   "fileName": "alpine-latest.tar.zst",
+   "nodeName": "pve",
+   "overwrite": true,
+   "overwriteUnmanaged": false,
+   "reference": "docker.io/library/alpine:latest",
+   "uploadTimeout": 600
+  },
+  "type": "proxmoxve:oci/image:Image"
+ },
+ "pool-membership-storage-nfs-in-webservers": {
+  "ignore_changes": [],
+  "inputs": {
+   "poolId": "webservers",
+   "storageId": "nfs-iso"
+  },
+  "type": "proxmoxve:pool/membership:Membership"
+ },
+ "pool-membership-web01-in-webservers": {
+  "ignore_changes": [],
+  "inputs": {
+   "poolId": "webservers",
+   "storageId": "text",
+   "vmId": 101
+  },
+  "type": "proxmoxve:pool/membership:Membership"
+ },
+ "pool-production": {
+  "ignore_changes": [],
+  "inputs": {
+   "comment": "Production VMs",
+   "poolId": "production"
+  },
+  "type": "proxmoxve:index/poolLegacy:PoolLegacy"
+ },
+ "pool-staging": {
+  "ignore_changes": [],
+  "inputs": {
+   "comment": "Staging environment",
+   "poolId": "staging"
+  },
+  "type": "proxmoxve:index/poolLegacy:PoolLegacy"
+ },
+ "proxmox": {
+  "ignore_changes": [],
+  "inputs": {
+   "apiToken": {
+    "$secret": "env-PROXMOX_TOKEN"
+   },
+   "endpoint": "env-PROXMOX_ENDPOINT",
+   "insecure": "true",
+   "ssh": "{\"agent\": true, \"password\": \"env-PROXMOX_SSH_PASSWORD\", \"privateKey\": \"env-PROXMOX_SSH_PRIVATE_KEY\", \"username\": \"root\"}"
+  },
+  "type": "pulumi:providers:proxmoxve"
+ },
+ "proxy01": {
+  "ignore_changes": [],
+  "inputs": {
+   "clone": {
+    "datastoreId": "local-zfs",
+    "nodeName": "text",
+    "vmId": 9100
+   },
+   "cpu": {
+    "architecture": "text",
+    "cores": 2,
+    "units": 1
+   },
+   "description": "text",
+   "disk": {
+    "acl": true,
+    "datastoreId": "local-zfs",
+    "mountOptions": [
+     "text"
+    ],
+    "quota": true,
+    "replicate": true,
+    "size": 10
+   },
+   "features": {
+    "fuse": true,
+    "keyctl": true,
+    "mounts": [
+     "text"
+    ],
+    "nesting": true
+   },
+   "hookScriptFileId": "text",
+   "initialization": {
+    "dns": {
+     "domain": "example.lan",
+     "servers": [
+      "1.1.1.1",
+      "8.8.8.8"
+     ]
+    },
+    "hostname": "proxy01.example.lan",
+    "ipConfigs": [
+     {
+      "ipv4": {
+       "address": "10.0.0.20/24",
+       "gateway": "10.0.0.1"
+      }
+     }
+    ]
+   },
+   "memory": {
+    "dedicated": 1024,
+    "swap": 256
+   },
+   "mountPoints": [
+    {
+     "acl": true,
+     "backup": true,
+     "mountOptions": [
+      "text"
+     ],
+     "path": "/data",
+     "quota": true,
+     "readOnly": true,
+     "replicate": true,
+     "shared": true,
+     "size": "50G",
+     "volume": "local-zfs:subvol-201-disk-1"
+    }
+   ],
+   "networkInterfaces": [
+    {
+     "bridge": "vmbr0",
+     "enabled": true,
+     "firewall": true,
+     "macAddress": "52:54:00:ab:cd:ef",
+     "mtu": 1,
+     "name": "eth0",
+     "rateLimit": 10,
+     "vlanId": 100
+    }
+   ],
+   "nodeName": "pve",
+   "operatingSystem": {
+    "templateFileId": "local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst",
+    "type": "ubuntu"
+   },
+   "poolId": "production",
+   "protection": false,
+   "startOnBoot": true,
+   "started": true,
+   "startup": {},
+   "tags": [
+    "pulumi",
+    "lxc"
+   ],
+   "template": true,
+   "timeoutClone": 1,
+   "timeoutCreate": 1,
+   "timeoutDelete": 1,
+   "timeoutStart": 1,
+   "timeoutUpdate": 1,
+   "unprivileged": true,
+   "vmId": 201
+  },
+  "type": "proxmoxve:index/containerLegacy:ContainerLegacy"
+ },
+ "realm-ldap-corp-ldap": {
+  "ignore_changes": [],
+  "inputs": {
+   "baseDn": "DC=corp,DC=example,DC=com",
+   "bindDn": "CN=proxmox,OU=svc,DC=corp,DC=example,DC=com",
+   "bindPassword": {
+    "$secret": "env-LDAP_BIND_PASSWORD"
+   },
+   "caPath": "text",
+   "caseSensitive": true,
+   "certKeyPath": "text",
+   "certPath": "text",
+   "comment": "Corporate LDAP",
+   "default": false,
+   "filter": "text",
+   "groupClasses": "group",
+   "groupDn": "OU=groups,DC=corp,DC=example,DC=com",
+   "groupFilter": "text",
+   "groupNameAttr": "text",
+   "mode": "ldap",
+   "port": 389,
+   "realm": "corp",
+   "secure": true,
+   "server1": "ldap.corp.example.com",
+   "server2": "ldap2.corp.example.com",
+   "sslVersion": "text",
+   "syncAttributes": "email=mail,firstname=givenName,lastname=sn",
+   "syncDefaultsOptions": "text",
+   "userAttr": "sAMAccountName",
+   "userClasses": "person",
+   "verify": false
+  },
+  "type": "proxmoxve:realm/ldap:Ldap"
+ },
+ "realm-openid-keycloak": {
+  "ignore_changes": [],
+  "inputs": {
+   "acrValues": "text",
+   "autocreate": true,
+   "clientId": "proxmox",
+   "clientKey": {
+    "$secret": "env-OIDC_CLIENT_SECRET"
+   },
+   "comment": "Keycloak SSO",
+   "default": false,
+   "groupsAutocreate": true,
+   "groupsClaim": "groups",
+   "groupsOverwrite": true,
+   "issuerUrl": "https://keycloak.example.com/realms/proxmox",
+   "prompt": "text",
+   "queryUserinfo": true,
+   "realm": "keycloak",
+   "scopes": "email profile",
+   "usernameClaim": "preferred_username"
+  },
+  "type": "proxmoxve:realm/openid:Openid"
+ },
+ "realm-sync-corp-sync": {
+  "ignore_changes": [],
+  "inputs": {
+   "dryRun": false,
+   "enableNew": true,
+   "full": false,
+   "purge": false,
+   "realm": "corp",
+   "removeVanished": "acl;properties",
+   "scope": "both"
+  },
+  "type": "proxmoxve:realm/sync:Sync"
+ },
+ "replication-vm100-to-pve2": {
+  "ignore_changes": [],
+  "inputs": {
+   "comment": "Replicate VM 100 to pve2",
+   "disable": false,
+   "rate": 10.5,
+   "resourceId": "100-0",
+   "schedule": "*/15 * * * *",
+   "target": "pve2",
+   "type": "local"
+  },
+  "type": "proxmoxve:index/replication:Replication"
+ },
+ "role-vm-operator": {
+  "ignore_changes": [],
+  "inputs": {
+   "privileges": [
+    "VM.PowerMgmt",
+    "VM.Console",
+    "VM.Audit"
+   ],
+   "roleId": "VMOperator"
+  },
+  "type": "proxmoxve:index/roleLegacy:RoleLegacy"
+ },
+ "sdn-applier": {
+  "ignore_changes": [],
+  "inputs": {
+   "onCreate": true,
+   "onDestroy": true
+  },
+  "type": "proxmoxve:sdn/applier:Applier"
+ },
+ "sdn-fabric-node-openfabric-fabric1-pve1": {
+  "ignore_changes": [],
+  "inputs": {
+   "fabricId": "fabric1",
+   "interfaceNames": [
+    "eth1"
+   ],
+   "ip": "10.200.0.1",
+   "ip6": "fd00::1",
+   "nodeId": "pve1"
+  },
+  "type": "proxmoxve:sdn/fabric/node/openfabric:Openfabric"
+ },
+ "sdn-fabric-node-openfabric-fabric1-pve2": {
+  "ignore_changes": [],
+  "inputs": {
+   "fabricId": "fabric1",
+   "interfaceNames": [
+    "eth1"
+   ],
+   "ip": "10.200.0.2",
+   "nodeId": "pve2"
+  },
+  "type": "proxmoxve:sdn/fabric/node/openfabric:Openfabric"
+ },
+ "sdn-fabric-node-ospf-ospf1-pve1": {
+  "ignore_changes": [],
+  "inputs": {
+   "fabricId": "ospf1",
+   "interfaceNames": [
+    "eth1"
+   ],
+   "ip": "10.201.0.1",
+   "nodeId": "pve1"
+  },
+  "type": "proxmoxve:sdn/fabric/node/ospf:Ospf"
+ },
+ "sdn-fabric-openfabric-fabric1": {
+  "ignore_changes": [],
+  "inputs": {
+   "csnpInterval": 10,
+   "helloInterval": 1,
+   "ip6Prefix": "fd00::/64",
+   "ipPrefix": "10.200.0.0/24",
+   "resourceId": "fabric1"
+  },
+  "type": "proxmoxve:sdn/fabric/openfabric:Openfabric"
+ },
+ "sdn-fabric-ospf-ospf1": {
+  "ignore_changes": [],
+  "inputs": {
+   "area": "0.0.0.0",
+   "ipPrefix": "10.201.0.0/24",
+   "resourceId": "ospf1"
+  },
+  "type": "proxmoxve:sdn/fabric/ospf:Ospf"
+ },
+ "sdn-subnet-10.100.0.0-24": {
+  "ignore_changes": [],
+  "inputs": {
+   "cidr": "10.100.0.0/24",
+   "gateway": "10.100.0.1",
+   "snat": false,
+   "vnet": "myvnet"
+  },
+  "type": "proxmoxve:sdn/subnet:Subnet"
+ },
+ "sdn-vnet-myvnet": {
+  "ignore_changes": [],
+  "inputs": {
+   "resourceId": "myvnet",
+   "tag": 100,
+   "vlanAware": false,
+   "zone": "myzone"
+  },
+  "type": "proxmoxve:sdn/vnet:Vnet"
+ },
+ "sdn-zone-myzone": {
+  "ignore_changes": [],
+  "inputs": {
+   "mtu": 1500,
+   "nodes": [
+    "pve1",
+    "pve2"
+   ],
+   "resourceId": "myzone"
+  },
+  "type": "proxmoxve:sdn/zone/simple:Simple"
+ },
+ "sdn-zone-vlanzone": {
+  "ignore_changes": [],
+  "inputs": {
+   "bridge": "vmbr0",
+   "mtu": 1500,
+   "nodes": [
+    "pve"
+   ],
+   "resourceId": "vlanzone"
+  },
+  "type": "proxmoxve:sdn/zone/vlan:Vlan"
+ },
+ "storage-cifs-cifs-backup": {
+  "ignore_changes": [],
+  "inputs": {
+   "backups": true,
+   "contents": [
+    "backup"
+   ],
+   "disable": true,
+   "domain": "WORKGROUP",
+   "nodes": [
+    "text"
+   ],
+   "password": {
+    "$secret": "env-CIFS_PASSWORD"
+   },
+   "preallocation": "text",
+   "resourceId": "cifs-backup",
+   "server": "192.168.1.200",
+   "share": "backup",
+   "snapshotAsVolumeChain": true,
+   "subdirectory": "proxmox",
+   "username": "proxmox"
+  },
+  "type": "proxmoxve:storage/cifs:Cifs"
+ },
+ "storage-dir-local-extra": {
+  "ignore_changes": [],
+  "inputs": {
+   "backups": true,
+   "contents": [
+    "images",
+    "iso",
+    "vztmpl",
+    "backup",
+    "snippets"
+   ],
+   "disable": true,
+   "nodes": [
+    "text"
+   ],
+   "path": "/mnt/extra",
+   "preallocation": "text",
+   "resourceId": "local-extra",
+   "shared": false
+  },
+  "type": "proxmoxve:storage/directory:Directory"
+ },
+ "storage-lvm-lvm-ssd": {
+  "ignore_changes": [],
+  "inputs": {
+   "contents": [
+    "images",
+    "rootdir"
+   ],
+   "disable": true,
+   "nodes": [
+    "text"
+   ],
+   "resourceId": "lvm-ssd",
+   "shared": false,
+   "volumeGroup": "pve-ssd",
+   "wipeRemovedVolumes": false
+  },
+  "type": "proxmoxve:storage/lvm:Lvm"
+ },
+ "storage-lvmthin-lvmthin-data": {
+  "ignore_changes": [],
+  "inputs": {
+   "contents": [
+    "images",
+    "rootdir"
+   ],
+   "disable": true,
+   "nodes": [
+    "text"
+   ],
+   "resourceId": "lvmthin-data",
+   "thinPool": "data",
+   "volumeGroup": "pve"
+  },
+  "type": "proxmoxve:storage/lvmthin:Lvmthin"
+ },
+ "storage-nfs-nfs-data": {
+  "ignore_changes": [],
+  "inputs": {
+   "backups": true,
+   "contents": [
+    "images",
+    "iso",
+    "vztmpl",
+    "snippets"
+   ],
+   "disable": false,
+   "export": "/mnt/data",
+   "nodes": [
+    "pve"
+   ],
+   "options": "vers=4",
+   "preallocation": "off",
+   "resourceId": "nfs-data",
+   "server": "192.168.1.100",
+   "snapshotAsVolumeChain": true
+  },
+  "type": "proxmoxve:storage/nfs:Nfs"
+ },
+ "storage-pbs-pbs-main": {
+  "ignore_changes": [],
+  "inputs": {
+   "backups": true,
+   "contents": [
+    "backup"
+   ],
+   "datastore": "main",
+   "disable": true,
+   "encryptionKey": {
+    "$secret": "..."
+   },
+   "fingerprint": "AA:BB:...",
+   "generateEncryptionKey": true,
+   "namespace": "my/namespace",
+   "nodes": [
+    "text"
+   ],
+   "password": {
+    "$secret": "env-PBS_PASSWORD"
+   },
+   "resourceId": "pbs-main",
+   "server": "192.168.1.50",
+   "username": "backup-user@pbs"
+  },
+  "type": "proxmoxve:storage/pbs:Pbs"
+ },
+ "storage-zfspool-zfs-tank": {
+  "ignore_changes": [],
+  "inputs": {
+   "blocksize": "8k",
+   "contents": [
+    "images",
+    "rootdir"
+   ],
+   "disable": true,
+   "nodes": [
+    "text"
+   ],
+   "resourceId": "zfs-tank",
+   "thinProvision": false,
+   "zfsPool": "tank/proxmox"
+  },
+  "type": "proxmoxve:storage/zfspool:Zfspool"
+ },
+ "template": {
+  "ignore_changes": [
+   "ipv4Addresses",
+   "ipv6Addresses",
+   "macAddresses",
+   "networkInterfaceNames"
+  ],
+  "inputs": {
+   "agent": {
+    "enabled": true,
+    "timeout": "10s",
+    "trim": true,
+    "type": "virtio"
+   },
+   "bios": "seabios",
+   "cdrom": {
+    "fileId": "none",
+    "interface": "ide0"
+   },
+   "cpu": {
+    "cores": 2,
+    "type": "host"
+   },
+   "description": "",
+   "disks": [],
+   "memory": {
+    "dedicated": 2048
+   },
+   "name": "template",
+   "networkDevices": [
+    {
+     "bridge": "vmbr0",
+     "firewall": true,
+     "model": "virtio"
+    }
+   ],
+   "nodeName": "pve",
+   "tags": [
+    "pulumi"
+   ],
+   "template": true,
+   "vmId": 9000
+  },
+  "type": "proxmoxve:index/vmLegacy:VmLegacy"
+ },
+ "time-pve": {
+  "ignore_changes": [],
+  "inputs": {
+   "nodeName": "pve",
+   "timeZone": "Europe/Moscow"
+  },
+  "type": "proxmoxve:index/timeLegacy:TimeLegacy"
+ },
+ "upload-my-cloud-init": {
+  "ignore_changes": [],
+  "inputs": {
+   "contentType": "snippets",
+   "datastoreId": "local",
+   "fileMode": "0644",
+   "nodeName": "pve",
+   "overwrite": true,
+   "sourceFile": {
+    "checksum": "sha256:abc123...",
+    "insecure": false,
+    "path": "/workspace/cloud-init.yaml"
+   },
+   "timeoutUpload": 1800
+  },
+  "type": "proxmoxve:index/fileLegacy:FileLegacy"
+ },
+ "upload-my-disk": {
+  "ignore_changes": [],
+  "inputs": {
+   "contentType": "import",
+   "datastoreId": "local",
+   "nodeName": "pve",
+   "overwrite": true,
+   "sourceFile": {
+    "path": "/workspace/disk.qcow2"
+   },
+   "timeoutUpload": 3600
+  },
+  "type": "proxmoxve:index/fileLegacy:FileLegacy"
+ },
+ "upload-my-disk-from-url": {
+  "ignore_changes": [],
+  "inputs": {
+   "contentType": "import",
+   "datastoreId": "local",
+   "nodeName": "pve",
+   "overwrite": true,
+   "sourceFile": {
+    "fileName": "disk.img",
+    "path": "https://example.com/images/disk"
+   },
+   "timeoutUpload": 3600
+  },
+  "type": "proxmoxve:index/fileLegacy:FileLegacy"
+ },
+ "upload-my-iso": {
+  "ignore_changes": [],
+  "inputs": {
+   "contentType": "iso",
+   "datastoreId": "local",
+   "fileMode": "text",
+   "nodeName": "pve",
+   "overwrite": true,
+   "sourceFile": {
+    "checksum": "text",
+    "fileName": "text",
+    "insecure": true,
+    "path": "/workspace/some.iso"
+   },
+   "timeoutUpload": 3600
+  },
+  "type": "proxmoxve:index/fileLegacy:FileLegacy"
+ },
+ "user-alice": {
+  "ignore_changes": [],
+  "inputs": {
+   "acls": [
+    {
+     "path": "/storage/backup",
+     "propagate": false,
+     "roleId": "DatastoreAdmin"
+    }
+   ],
+   "comment": "text",
+   "email": "alice@example.com",
+   "enabled": true,
+   "expirationDate": "2027-01-01T00:00:00Z",
+   "firstName": "Alice",
+   "groups": [
+    "ops"
+   ],
+   "keys": "ssh-ed25519 AAAA...",
+   "lastName": "Smith",
+   "password": {
+    "$secret": "env-ALICE_PASSWORD"
+   },
+   "userId": "alice@pve"
+  },
+  "type": "proxmoxve:index/userLegacy:UserLegacy"
+ },
+ "user-token-alice-ci": {
+  "ignore_changes": [],
+  "inputs": {
+   "comment": "CI/CD token",
+   "expirationDate": "2027-01-01T00:00:00Z",
+   "privilegesSeparation": true,
+   "tokenName": "ci-token",
+   "userId": "alice@pve"
+  },
+  "type": "proxmoxve:user/token:Token"
+ },
+ "vlan-pve-ens18.10": {
+  "ignore_changes": [],
+  "inputs": {
+   "address": "192.168.10.1/24",
+   "address6": "text",
+   "autostart": true,
+   "comment": "text",
+   "gateway": "text",
+   "gateway6": "text",
+   "interface": "text",
+   "mtu": 1,
+   "name": "ens18.10",
+   "nodeName": "pve",
+   "timeoutReload": 1,
+   "vlan": 1
+  },
+  "type": "proxmoxve:network/linux/vlan:Vlan"
+ },
+ "vlan-pve-vlan_mgmt": {
+  "ignore_changes": [],
+  "inputs": {
+   "address": "172.16.0.1/24",
+   "autostart": true,
+   "comment": "Management VLAN",
+   "gateway": "172.16.0.254",
+   "interface": "ens18",
+   "name": "vlan_mgmt",
+   "nodeName": "pve",
+   "vlan": 100
+  },
+  "type": "proxmoxve:network/linux/vlan:Vlan"
+ },
+ "web01.example.com": {
+  "ignore_changes": [
+   "ipv4Addresses",
+   "ipv6Addresses",
+   "macAddresses",
+   "networkInterfaceNames"
+  ],
+  "inputs": {
+   "agent": {
+    "enabled": true,
+    "timeout": "10s",
+    "trim": true,
+    "type": "virtio"
+   },
+   "bios": "seabios",
+   "cdrom": {
+    "fileId": "none",
+    "interface": "ide0"
+   },
+   "clone": {
+    "datastoreId": "local-zfs",
+    "full": true,
+    "nodeName": "pve",
+    "vmId": 9000
+   },
+   "cpu": {
+    "cores": 2,
+    "type": "host"
+   },
+   "description": "",
+   "disks": [],
+   "initialization": {
+    "datastoreId": "local",
+    "dns": {
+     "domain": "example.lan",
+     "servers": [
+      "1.1.1.1",
+      "8.8.8.8"
+     ]
+    },
+    "ipConfigs": [
+     {
+      "ipv4": {
+       "address": "10.0.0.10/24",
+       "gateway": "10.0.0.1"
+      }
+     }
+    ],
+    "type": "nocloud"
+   },
+   "memory": {
+    "dedicated": 2048,
+    "floating": 1024
+   },
+   "name": "web01.example.com",
+   "networkDevices": [
+    {
+     "bridge": "vmbr0",
+     "firewall": true,
+     "model": "virtio",
+     "vlanId": 100
+    }
+   ],
+   "nodeName": "pve",
+   "onBoot": true,
+   "started": true,
+   "tags": [
+    "pulumi",
+    "web"
+   ],
+   "vmId": 102
+  },
+  "type": "proxmoxve:index/vmLegacy:VmLegacy"
+ }
+}

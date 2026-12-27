@@ -3,34 +3,33 @@ from pathlib import Path
 
 import pulumi
 import pulumi_proxmoxve as proxmox
-
-from loader import load_inventory
-from vm import build_vm
-from lxc import build_container
-from pool import build_pool
-from ha import build_ha_group, build_ha_resource, build_ha_rule
-from backup import build_backup_job
-from replication import build_replication
-from rbac import build_rbac
-from firewall import build_firewall
 from acme import build_acme
-from cluster_misc import build_cluster_misc
-from sdn import (
-    build_sdn_zone,
-    build_sdn_vnet,
-    build_sdn_subnet,
-    build_sdn_applier,
-    build_sdn_fabric_openfabric,
-    build_sdn_fabric_ospf,
-    build_sdn_fabric_node_openfabric,
-    build_sdn_fabric_node_ospf,
-)
-from download import build_download_file
-from upload import build_upload_file
+from backup import build_backup_job
 from cloned_vm import build_cloned_vm
+from cluster_misc import build_cluster_misc
+from download import build_download_file
+from firewall import build_firewall
+from ha import build_ha_group, build_ha_resource, build_ha_rule
+from loader import load_inventory
+from lxc import build_container
 from network import build_linux_bridge, build_linux_vlan
 from node_config import build_dns, build_hosts, build_time
+from pool import build_pool
+from rbac import build_rbac
+from replication import build_replication
+from sdn import (
+    build_sdn_applier,
+    build_sdn_fabric_node_openfabric,
+    build_sdn_fabric_node_ospf,
+    build_sdn_fabric_openfabric,
+    build_sdn_fabric_ospf,
+    build_sdn_subnet,
+    build_sdn_vnet,
+    build_sdn_zone,
+)
 from storage import build_storages
+from upload import build_upload_file
+from vm import build_vm
 
 INV_PATH = Path("/workspace/inventory.yaml")
 inv = load_inventory(INV_PATH)
@@ -98,18 +97,14 @@ upload_resources = [build_upload_file(ul, provider) for ul in inv.uploads]
 
 # Index: "{datastore}:{content_type}/{filename}" -> resource
 _upload_by_key: dict[str, object] = {}
-for _ul_spec, _ul_res in zip(inv.uploads, upload_resources):
-    _fname = _ul_spec.source_file.file_name or os.path.basename(
-        _ul_spec.source_file.path
-    )
+for _ul_spec, _ul_res in zip(inv.uploads, upload_resources, strict=True):
+    _fname = _ul_spec.source_file.file_name or os.path.basename(_ul_spec.source_file.path)
     _ctype = _ul_spec.content_type or "import"
     _upload_by_key[f"{_ul_spec.datastore}:{_ctype}/{_fname}"] = _ul_res
 
 _download_by_key: dict[str, object] = {}
-for _dl_spec, _dl_res in zip(inv.downloads, download_resources):
-    _download_by_key[
-        f"{_dl_spec.datastore}:{_dl_spec.content_type}/{_dl_spec.filename}"
-    ] = _dl_res
+for _dl_spec, _dl_res in zip(inv.downloads, download_resources, strict=True):
+    _download_by_key[f"{_dl_spec.datastore}:{_dl_spec.content_type}/{_dl_spec.filename}"] = _dl_res
 
 
 def _vm_file_deps(spec) -> list:

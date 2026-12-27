@@ -21,15 +21,8 @@ RUN microdnf install -y \
 RUN curl -fsSL "https://get.pulumi.com/releases/sdk/pulumi-v${PULUMI_VERSION}-linux-x64.tar.gz" \
     | tar -xz -C /usr/local/bin --strip-components=1
 
-RUN pip3 install --no-cache-dir \
-        pulumi \
-        "pulumi-proxmoxve==${PROXMOXVE_VERSION}" \
-        "pulumi-tls==${TLS_VERSION}" \
-        pydantic \
-        pyyaml \
-        jinja2 \
-        rich \
-        questionary
+COPY requirements.txt /app/requirements.txt
+RUN pip3 install --no-cache-dir -r /app/requirements.txt
 
 RUN pulumi plugin install resource proxmoxve ${PROXMOXVE_VERSION} \
         --server https://github.com/muhlba91/pulumi-proxmoxve/releases/download/v${PROXMOXVE_VERSION} \

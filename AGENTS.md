@@ -54,8 +54,10 @@ pulumi-proxmoxve/
 Always run before every commit to avoid CI failures:
 
 ```bash
-uvx ruff format .
-uvx ruff check .
+pip install -r requirements-dev.txt
+ruff format .
+ruff check .
+pytest
 ```
 
 ## Critical rules

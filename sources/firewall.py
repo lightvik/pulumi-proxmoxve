@@ -1,16 +1,15 @@
 import pulumi
 import pulumi_proxmoxve as proxmox
-
 from models import (
-    FirewallConfig,
     ClusterFirewallSpec,
-    FwSecurityGroupSpec,
-    NodeFirewallSpec,
+    FirewallConfig,
     FwAliasSpec,
     FwIpsetSpec,
     FwOptionsSpec,
-    FwRulesSpec,
     FwRuleSpec,
+    FwRulesSpec,
+    FwSecurityGroupSpec,
+    NodeFirewallSpec,
 )
 
 
@@ -133,9 +132,7 @@ def build_node_firewall(
     if spec.nf_conntrack_max is not None:
         args["nf_conntrack_max"] = spec.nf_conntrack_max
     if spec.nf_conntrack_tcp_timeout_established is not None:
-        args["nf_conntrack_tcp_timeout_established"] = (
-            spec.nf_conntrack_tcp_timeout_established
-        )
+        args["nf_conntrack_tcp_timeout_established"] = spec.nf_conntrack_tcp_timeout_established
 
     return proxmox.node.Firewall(
         f"node-firewall-{spec.node}",

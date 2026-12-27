@@ -56,12 +56,12 @@ Expected layout inside `/workspace` (= repo root):
 `entrypoint.sh` runs an inline Python heredoc:
 
 ```python
-sys.path.insert(0, '/')        # so 'import render_helpers' finds /render_helpers.py
+sys.path.insert(0, "/")  # so 'import render_helpers' finds /render_helpers.py
 from render_helpers import JINJA2_GLOBALS
 
 jenv = jinja2.Environment(loader=jinja2.FileSystemLoader(tmpl_dir))
-jenv.globals['load_yaml'] = load_yaml   # helper: load another YAML/j2 file
-jenv.globals.update(JINJA2_GLOBALS)     # all Proxmox REST API helpers
+jenv.globals["load_yaml"] = load_yaml  # helper: load another YAML/j2 file
+jenv.globals.update(JINJA2_GLOBALS)  # all Proxmox REST API helpers
 rendered = jenv.get_template(tmpl_name).render(env=os.environ)
 ```
 

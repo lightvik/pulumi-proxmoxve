@@ -1,5 +1,5 @@
 # Generated files
-inventory.yaml
+/inventory.yaml
 
 # User config (root-level *.yaml.j2)
 /*.yaml.j2
@@ -17,3 +17,9 @@ __pycache__/
 
 # environment
 .env
+
+# Tools
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/

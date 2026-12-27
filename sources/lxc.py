@@ -1,6 +1,5 @@
 import pulumi
 import pulumi_proxmoxve as proxmox
-
 from models import LxcSpec
 
 
@@ -24,9 +23,7 @@ def build_container(
     ]
 
     init = spec.initialization
-    initialization_args: dict = {
-        "hostname": init.hostname if init and init.hostname else spec.name
-    }
+    initialization_args: dict = {"hostname": init.hostname if init and init.hostname else spec.name}
     if init:
         if init.dns:
             initialization_args["dns"] = proxmox.ContainerLegacyInitializationDnsArgs(

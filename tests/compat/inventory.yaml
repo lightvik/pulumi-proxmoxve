@@ -1,0 +1,1120 @@
+# Every inventory field that worked in 3.246.0-8.2.1-v0.0.47. Do not edit: state.json is the matching snapshot.
+provider:
+  endpoint: env-PROXMOX_ENDPOINT
+  insecure: true
+  api_token: env-PROXMOX_TOKEN
+  ssh:
+    username: root
+    private_key: env-PROXMOX_SSH_PRIVATE_KEY
+    password: env-PROXMOX_SSH_PASSWORD
+    agent: true
+network_bridges:
+- node: pve
+  name: vmbr1
+  ports:
+  - ens19
+  address: 10.10.0.1/24
+  address6: fd00::1/64
+  gateway: 10.10.0.254
+  gateway6: fd00::1
+  vlan_aware: true
+  autostart: true
+  mtu: 1500
+  comment: Internal network
+  timeout_reload: 100
+network_vlans:
+- node: pve
+  name: ens18.10
+  address: 192.168.10.1/24
+  autostart: true
+  address6: text
+  comment: text
+  gateway: text
+  gateway6: text
+  interface: text
+  mtu: 1
+  timeout_reload: 1
+  vlan: 1
+- node: pve
+  name: vlan_mgmt
+  interface: ens18
+  vlan: 100
+  address: 172.16.0.1/24
+  gateway: 172.16.0.254
+  autostart: true
+  comment: Management VLAN
+node_dns:
+- node: pve
+  servers:
+  - 1.1.1.1
+  - 8.8.8.8
+  domain: example.local
+node_hosts:
+- node: pve
+  entries:
+  - address: 10.0.0.1
+    hostnames:
+    - pve.example.local
+    - pve
+  - address: 10.0.0.2
+    hostnames:
+    - storage.example.local
+node_time:
+- node: pve
+  time_zone: Europe/Moscow
+storages:
+  nfs:
+  - resource_id: nfs-data
+    server: 192.168.1.100
+    export: /mnt/data
+    contents:
+    - images
+    - iso
+    - vztmpl
+    - snippets
+    nodes:
+    - pve
+    backups: true
+    options: vers=4
+    preallocation: 'off'
+    disable: false
+    snapshot_as_volume_chain: true
+  cifs:
+  - resource_id: cifs-backup
+    server: 192.168.1.200
+    share: backup
+    username: proxmox
+    password: env-CIFS_PASSWORD
+    contents:
+    - backup
+    domain: WORKGROUP
+    subdirectory: proxmox
+    nodes:
+    - text
+    disable: true
+    backups: true
+    preallocation: text
+    snapshot_as_volume_chain: true
+  lvm:
+  - resource_id: lvm-ssd
+    volume_group: pve-ssd
+    contents:
+    - images
+    - rootdir
+    shared: false
+    wipe_removed_volumes: false
+    nodes:
+    - text
+    disable: true
+  lvmthin:
+  - resource_id: lvmthin-data
+    volume_group: pve
+    thin_pool: data
+    contents:
+    - images
+    - rootdir
+    nodes:
+    - text
+    disable: true
+  zfspool:
+  - resource_id: zfs-tank
+    zfs_pool: tank/proxmox
+    contents:
+    - images
+    - rootdir
+    blocksize: 8k
+    thin_provision: false
+    nodes:
+    - text
+    disable: true
+  pbs:
+  - resource_id: pbs-main
+    server: 192.168.1.50
+    datastore: main
+    username: backup-user@pbs
+    password: env-PBS_PASSWORD
+    contents:
+    - backup
+    fingerprint: AA:BB:...
+    namespace: my/namespace
+    encryption_key: '...'
+    generate_encryption_key: true
+    nodes:
+    - text
+    disable: true
+    backups: true
+  dir:
+  - resource_id: local-extra
+    path: /mnt/extra
+    contents:
+    - images
+    - iso
+    - vztmpl
+    - backup
+    - snippets
+    shared: false
+    nodes:
+    - text
+    disable: true
+    backups: true
+    preallocation: text
+downloads:
+- name: ubuntu-24-04
+  node: pve
+  datastore: local
+  url: https://releases.ubuntu.com/24.04/ubuntu-24.04.1-live-server-amd64.iso
+  filename: ubuntu-24.04-live-server-amd64.iso
+  content_type: iso
+  checksum: sha256:abc...
+  checksum_algorithm: sha256
+  overwrite: false
+  verify: true
+  decompression_algorithm: gz
+uploads:
+- name: my-iso
+  node: pve
+  datastore: local
+  content_type: iso
+  source_file:
+    path: /workspace/some.iso
+    checksum: text
+    file_name: text
+    insecure: true
+  overwrite: true
+  timeout_upload: 3600
+  file_mode: text
+- name: my-disk
+  node: pve
+  datastore: local
+  content_type: import
+  source_file:
+    path: /workspace/disk.qcow2
+  overwrite: true
+  timeout_upload: 3600
+- name: my-disk-from-url
+  node: pve
+  datastore: local
+  content_type: import
+  source_file:
+    path: https://example.com/images/disk
+    file_name: disk.img
+  overwrite: true
+  timeout_upload: 3600
+- name: my-cloud-init
+  node: pve
+  datastore: local
+  content_type: snippets
+  source_file:
+    path: /workspace/cloud-init.yaml
+    checksum: sha256:abc123...
+    insecure: false
+  file_mode: '0644'
+  overwrite: true
+  timeout_upload: 1800
+cloned_vms:
+- name: app01
+  node: pve
+  clone:
+    source_vm_id: 9000
+    source_node_name: pve
+    full: true
+    target_datastore: local-zfs
+    target_format: raw
+    snapshot_name: snap1
+    bandwidth_limit: 100
+    retries: 3
+    pool_id: production
+  description: Managed by Pulumi
+  tags:
+  - pulumi
+  - app
+  started: true
+  stop_on_destroy: true
+  purge_on_destroy: false
+  delete_unreferenced_disks_on_destroy: false
+- name: keep-clone
+  node: pve
+  clone:
+    source_vm_id: 9000
+  started: keep
+rbac:
+  roles:
+  - name: vm-operator
+    role_id: VMOperator
+    privileges:
+    - VM.PowerMgmt
+    - VM.Console
+    - VM.Audit
+  groups:
+  - name: ops-team
+    group_id: ops
+    comment: Operations team
+    acls:
+    - path: /vms
+      role_id: VMOperator
+      propagate: true
+  users:
+  - name: alice
+    user_id: alice@pve
+    first_name: Alice
+    last_name: Smith
+    email: alice@example.com
+    enabled: true
+    password: env-ALICE_PASSWORD
+    groups:
+    - ops
+    expiration_date: '2027-01-01T00:00:00Z'
+    keys: ssh-ed25519 AAAA...
+    acls:
+    - path: /storage/backup
+      role_id: DatastoreAdmin
+      propagate: false
+    comment: text
+  user_tokens:
+  - name: alice-ci
+    user_id: alice@pve
+    token_name: ci-token
+    comment: CI/CD token
+    privileges_separation: true
+    expiration_date: '2027-01-01T00:00:00Z'
+  acls:
+  - name: ops-root
+    path: /
+    role_id: Administrator
+    group_id: ops
+    propagate: true
+    user_id: text
+    token_id: text
+  - name: alice-storage
+    path: /storage/nfs
+    role_id: DatastoreUser
+    user_id: alice@pve
+    token_id: alice@pve!ci-token
+  realm_ldap:
+  - name: corp-ldap
+    realm: corp
+    server1: ldap.corp.example.com
+    server2: ldap2.corp.example.com
+    port: 389
+    base_dn: DC=corp,DC=example,DC=com
+    bind_dn: CN=proxmox,OU=svc,DC=corp,DC=example,DC=com
+    bind_password: env-LDAP_BIND_PASSWORD
+    user_attr: sAMAccountName
+    user_classes: person
+    group_dn: OU=groups,DC=corp,DC=example,DC=com
+    group_classes: group
+    mode: ldap
+    verify: false
+    default: false
+    comment: Corporate LDAP
+    sync_attributes: email=mail,firstname=givenName,lastname=sn
+    group_filter: text
+    group_name_attr: text
+    filter: text
+    sync_defaults_options: text
+    ssl_version: text
+    ca_path: text
+    cert_path: text
+    cert_key_path: text
+    case_sensitive: true
+    secure: true
+  realm_openid:
+  - name: keycloak
+    realm: keycloak
+    issuer_url: https://keycloak.example.com/realms/proxmox
+    client_id: proxmox
+    client_key: env-OIDC_CLIENT_SECRET
+    username_claim: preferred_username
+    scopes: email profile
+    autocreate: true
+    default: false
+    comment: Keycloak SSO
+    groups_claim: groups
+    groups_autocreate: true
+    acr_values: text
+    prompt: text
+    groups_overwrite: true
+    query_userinfo: true
+  realm_sync:
+  - name: corp-sync
+    realm: corp
+    scope: both
+    enable_new: true
+    full: false
+    purge: false
+    dry_run: false
+    remove_vanished: acl;properties
+firewall:
+  cluster:
+    enabled: true
+    ebtables: false
+    input_policy: DROP
+    output_policy: ACCEPT
+    forward_policy: DROP
+    log_ratelimit:
+      enabled: true
+      rate: 1/second
+      burst: 5
+  security_groups:
+  - name: web-servers
+    comment: Web server firewall rules
+    rules:
+    - type: in
+      action: ACCEPT
+      proto: tcp
+      dport: 80,443
+      comment: Allow HTTP/HTTPS
+      enabled: true
+      source: text
+      dest: text
+      sport: text
+      iface: text
+      log: text
+      macro: text
+      security_group: text
+      pos: 1
+    - type: in
+      action: ACCEPT
+      proto: tcp
+      dport: '22'
+      source: +trusted-hosts
+      comment: Allow SSH from trusted
+    - type: in
+      action: DROP
+      comment: Drop everything else
+    node_name: text
+    vm_id: 1
+    container_id: 1
+  node_firewalls:
+  - node: pve1
+    enabled: true
+    nftables: false
+    ndp: true
+    nosmurfs: true
+    log_level_in: nolog
+    log_level_out: nolog
+    log_level_forward: nolog
+    nf_conntrack_max: 262144
+    nf_conntrack_tcp_timeout_established: 432000
+    smurf_log_level: text
+    tcp_flags_log_level: text
+  aliases:
+  - name: my-database
+    cidr: 10.0.1.50
+    comment: Main database server
+    node_name: text
+    vm_id: 1
+    container_id: 1
+  - name: backup-net
+    cidr: 192.168.100.0/24
+    comment: Backup network
+    node_name: pve1
+    vm_id: 100
+  ipsets:
+  - name: trusted-hosts
+    comment: Trusted management hosts
+    cidrs:
+    - name: 10.10.0.0/24
+      comment: Office network
+      nomatch: true
+    - name: 192.168.1.100
+      comment: Admin workstation
+    - name: 10.99.0.0/24
+      nomatch: true
+    node_name: text
+    vm_id: 1
+    container_id: 1
+  options:
+  - name: vm100-fw
+    node_name: pve1
+    vm_id: 100
+    enabled: true
+    dhcp: false
+    ipfilter: true
+    macfilter: true
+    ndp: true
+    input_policy: DROP
+    output_policy: ACCEPT
+    log_level_in: nolog
+    log_level_out: nolog
+    container_id: 1
+    radv: true
+  rules:
+  - name: vm100-rules
+    node_name: pve1
+    vm_id: 100
+    container_id: 200
+    rules:
+    - type: in
+      action: ACCEPT
+      proto: tcp
+      dport: '22'
+      source: +trusted-hosts
+      comment: SSH from trusted
+      enabled: true
+    - type: in
+      security_group: web-servers
+    - type: out
+      action: ACCEPT
+      comment: Allow all outbound
+pools:
+- id: production
+  comment: Production VMs
+- id: staging
+  comment: Staging environment
+ha_rules:
+- name: fence-rule-1
+  affinity: required
+  comment: GPU node fencing
+  disable: false
+  nodes:
+    pve1: 100
+    pve2: 50
+  resources:
+  - vm:100
+  - ct:200
+  rule: my-fence-rule-name
+  strict: false
+  type: node-affinity
+backups:
+- name: nightly-backup
+  storage: backup-storage
+  schedule: 0 2 * * *
+  all: true
+  vmids:
+  - '100'
+  - '101'
+  - '200'
+  pool: production
+  node: pve1
+  enabled: true
+  mode: snapshot
+  compress: zstd
+  mailnotification: failure
+  mailtos:
+  - admin@example.com
+  notes_template: '{{guestname}} на {{node}}'
+  exclude_paths:
+  - /tmp
+  - /var/cache
+  fleecing:
+    enabled: true
+    storage: fast-storage
+  performance:
+    max_workers: 2
+    pbs_entries_max: 0
+  prune_backups:
+    keep-daily: '7'
+    keep-weekly: '4'
+    keep-monthly: '3'
+  protected: false
+  remove: true
+  repeat_missed: false
+  stdexcludes: true
+  bwlimit: 0
+  ionice: 7
+  lockwait: 180
+  stopwait: 10
+  pigz: 0
+  zstd: 1
+  tmpdir: /var/tmp/proxmox
+  script: /usr/local/bin/backup-hook.sh
+  resource_id: text
+  pbs_change_detection_mode: text
+  starttime: text
+replications:
+- name: vm100-to-pve2
+  resource_id: 100-0
+  target: pve2
+  schedule: '*/15 * * * *'
+  comment: Replicate VM 100 to pve2
+  disable: false
+  rate: 10.5
+  type: local
+acme:
+  dns_plugins:
+  - name: cloudflare
+    plugin: cloudflare
+    api: dns
+    disable: false
+    validation_delay: 30
+    data:
+      CF_DNS_API_TOKEN: env-CF_TOKEN
+      CF_ZONE_API_TOKEN: '...'
+    digest: text
+  - name: route53
+    plugin: route53
+    api: dns
+    data:
+      AWS_ACCESS_KEY_ID: env-AWS_KEY_ID
+      AWS_SECRET_ACCESS_KEY: env-AWS_SECRET
+      AWS_REGION: eu-central-1
+  accounts:
+  - name: letsencrypt
+    contact: mailto:admin@example.com
+    directory: https://acme.zerossl.com/v2/DV90
+    tos: https://letsencrypt.org/documents/LE-SA-v1.3-September-21-2022.pdf
+    eab_kid: kid-xxxx
+    eab_hmac_key: hmac-xxxx
+  certificates:
+  - name: pve-main
+    node_name: pve
+    account: letsencrypt
+    force: false
+    domains:
+    - domain: pve.example.com
+      plugin: cloudflare
+      alias: _acme-challenge.example.com
+    - domain: pve2.example.com
+      plugin: cloudflare
+  node_certificates:
+  - name: pve-custom
+    node_name: pve
+    certificate: x
+    certificate_chain: x
+    private_key: env-PVE_PRIVATE_KEY
+    overwrite: true
+cluster_misc:
+  options:
+    description: My Proxmox Cluster
+    email_from: admin@example.com
+    keyboard: en-us
+    language: en
+    mac_prefix: BC:24:11
+    max_workers: 5
+    http_proxy: http://proxy.example.com:3128
+    console: html5
+    migration_type: secure
+    migration_cidr: 10.0.0.0/8
+    ha_shutdown_policy: conditional
+    crs_ha: static
+    crs_ha_rebalance_on_start: false
+    bandwidth_limit_default: 0
+    bandwidth_limit_clone: 0
+    bandwidth_limit_migration: 0
+    bandwidth_limit_move: 0
+    bandwidth_limit_restore: 0
+    next_id:
+      lower: 100
+      upper: 999999999
+    notify:
+      ha_fencing_mode: always
+      ha_fencing_target: ''
+      package_updates: auto
+      package_updates_target: ''
+      replication: always
+      replication_target: ''
+  hw_mapping_pci:
+  - name: gpu-nvidia
+    comment: NVIDIA RTX 3090 passthrough
+    mediated_devices: false
+    maps:
+    - id: '0000:01:00.0'
+      node: pve
+      path: '0000:01:00.0'
+      comment: Primary GPU
+      iommu_group: 1
+      subsystem_id: 10de:1e04
+  hw_mapping_usb:
+  - name: yubi-key
+    comment: YubiKey security token
+    maps:
+    - id: 1050:0407
+      node: pve
+      comment: YubiKey 5
+      path: 1-1.2
+  hw_mapping_dir:
+  - name: data-dir
+    comment: Shared data directory
+    maps:
+    - node: pve
+      path: /mnt/data
+  metrics_servers:
+  - name: influxdb-main
+    type: influxdb
+    server: influxdb.example.com
+    port: 8086
+    disable: false
+    mtu: 1500
+    timeout: 1
+    influx_bucket: proxmox
+    influx_organization: myorg
+    influx_token: mytoken123
+    influx_db_proto: https
+    influx_verify: true
+    influx_max_body_size: 25000000
+    influx_api_path_prefix: ''
+    graphite_path: text
+    graphite_proto: text
+    opentelemetry_compression: text
+    opentelemetry_headers: text
+    opentelemetry_max_body_size: 1
+    opentelemetry_path: text
+    opentelemetry_proto: text
+    opentelemetry_resource_attributes: text
+    opentelemetry_timeout: 1
+    opentelemetry_verify_ssl: true
+  - name: graphite-main
+    type: graphite
+    server: graphite.example.com
+    port: 2003
+    graphite_path: proxmox
+    graphite_proto: tcp
+  oci_images:
+  - name: alpine-latest
+    node_name: pve
+    datastore_id: local
+    reference: docker.io/library/alpine:latest
+    file_name: alpine-latest.tar.zst
+    overwrite: true
+    overwrite_unmanaged: false
+    upload_timeout: 600
+  apt_repositories:
+  - name: pve-no-subscription
+    node: pve
+    file_path: /etc/apt/sources.list.d/pve-install-repo.list
+    index: 0
+    enabled: true
+  - name: ceph-no-subscription
+    node: pve
+    file_path: /etc/apt/sources.list.d/ceph.list
+    index: 0
+    enabled: false
+  pool_memberships:
+  - name: web01-in-webservers
+    pool_id: webservers
+    vm_id: 101
+    storage_id: text
+  - name: storage-nfs-in-webservers
+    pool_id: webservers
+    storage_id: nfs-iso
+sdn:
+  zones:
+  - name: myzone
+    type: simple
+    mtu: 1500
+    nodes:
+    - pve1
+    - pve2
+  - name: vlanzone
+    type: vlan
+    bridge: vmbr0
+    mtu: 1500
+    nodes:
+    - pve
+  vnets:
+  - name: myvnet
+    zone: myzone
+    tag: 100
+    vlan_aware: false
+  subnets:
+  - cidr: 10.100.0.0/24
+    vnet: myvnet
+    gateway: 10.100.0.1
+    snat: false
+  applier:
+    on_create: true
+    on_destroy: true
+  fabric_openfabric:
+  - name: fabric1
+    ip_prefix: 10.200.0.0/24
+    ip6_prefix: fd00::/64
+    csnp_interval: 10
+    hello_interval: 1
+  fabric_ospf:
+  - name: ospf1
+    area: 0.0.0.0
+    ip_prefix: 10.201.0.0/24
+  fabric_node_openfabric:
+  - fabric_id: fabric1
+    node_id: pve1
+    interface_names:
+    - eth1
+    ip: 10.200.0.1
+    ip6: fd00::1
+  - fabric_id: fabric1
+    node_id: pve2
+    interface_names:
+    - eth1
+    ip: 10.200.0.2
+  fabric_node_ospf:
+  - fabric_id: ospf1
+    node_id: pve1
+    interface_names:
+    - eth1
+    ip: 10.201.0.1
+vms:
+- name: full-reference.example.com
+  vmid: 100
+  node: pve
+  tags:
+  - pulumi
+  - env:prod
+  template: false
+  started: true
+  on_boot: true
+  protection: false
+  pool_id: production
+  reboot: false
+  reboot_after_update: false
+  migrate: false
+  stop_on_destroy: true
+  purge_on_destroy: false
+  delete_unreferenced_disks_on_destroy: false
+  hook_script_file_id: local:snippets/hook.sh
+  bios: seabios
+  machine: q35
+  acpi: true
+  tablet_device: true
+  keyboard_layout: en-us
+  operating_system:
+    type: l26
+  scsi_hardware: virtio-scsi-pci
+  hotplug: network,disk,usb
+  kvm_arguments: ''
+  cpu:
+    cores: 4
+    sockets: 1
+    type: host
+    architecture: x86_64
+    affinity: 0-3
+    limit: 0
+    hotplugged: 0
+    numa: false
+  memory:
+    dedicated: 4096
+    floating: 1024
+    shared: 0
+    keep_hugepages: false
+  agent:
+    enabled: true
+    trim: true
+    type: virtio
+    timeout: 30s
+    wait_for_ip:
+      ipv4: true
+      ipv6: false
+  networks:
+  - bridge: vmbr0
+    model: virtio
+    vlan_id: 100
+    mac_address: '52:54:00:12:34:56'
+    firewall: false
+    mtu: 1500
+    queues: 1
+    rate_limit: 125.0
+    trunks:
+    - 10
+    - 20
+    - 30
+    enabled: true
+    disconnected: false
+  disks:
+  - size: 50
+    datastore: local-lvm
+    discard: 'on'
+    ssd: true
+    cache: none
+    aio: io_uring
+    backup: true
+    iothread: false
+    replicate: true
+    file_format: raw
+    file_id: local:iso/disk.img
+    import_from: local:import/disk.qcow2
+    path_in_datastore: ''
+    serial: deadbeef
+    speed:
+      read: 200
+      read_burstable: 400
+      write: 100
+      write_burstable: 200
+      iops_read: 5000
+      iops_read_burstable: 10000
+      iops_write: 2000
+      iops_write_burstable: 4000
+  efi_disk:
+    datastore_id: local-lvm
+    pre_enrolled_keys: false
+    type: 4m
+    file_format: raw
+  tpm_state:
+    datastore_id: local-lvm
+    version: v2.0
+  cdrom:
+    enabled: true
+    interface: ide3
+    file_id: local:iso/ubuntu.iso
+  boot_orders:
+  - scsi0
+  - net0
+  startup:
+    order: 1
+    up_delay: 30
+    down_delay: 60
+  clone:
+    vm_id: 9000
+    node_name: pve
+    datastore_id: local-zfs
+    full: true
+    retries: 3
+  initialization:
+    type: nocloud
+    interface: ide2
+    file_format: raw
+    user_data_file_id: local:snippets/cloud-init.yaml
+    vendor_data_file_id: local:snippets/vendor.yaml
+    meta_data_file_id: local:snippets/meta.yaml
+    network_data_file_id: local:snippets/network.yaml
+    dns:
+      servers:
+      - 1.1.1.1
+      - 8.8.8.8
+      domain: example.lan
+    ip_configs:
+    - ipv4:
+        address: 10.0.0.10/24
+        gateway: 10.0.0.1
+      ipv6:
+        address: fd00::10/64
+        gateway: fd00::1
+    upgrade: true
+    user_account:
+      username: text
+      password: text
+      keys:
+      - text
+  ha:
+    enabled: true
+    state: started
+    max_restart: 2
+    max_relocate: 1
+    comment: Critical production VM
+  vga:
+    type: std
+    memory: 16
+    clipboard: vnc
+  hostpcis:
+  - device: hostpci0
+    id: '0000:01:00.0'
+    mapping: gpu-nvidia
+    pcie: true
+    mdev: nvidia-222
+    rombar: true
+    rom_file: ''
+    xvga: false
+  usbs:
+  - host: 1050:0407
+    mapping: yubi-key
+    usb3: true
+  virtiofs:
+  - mapping: data-dir
+    cache: auto
+    direct_io: false
+    expose_acl: false
+    expose_xattr: false
+  serial_devices:
+  - device: socket
+  numas:
+  - device: numa0
+    cpus: 0-3
+    memory: 4096
+    hostnodes: '0'
+    policy: bind
+  rngs:
+  - source: /dev/urandom
+    max_bytes: 1024
+    period: 1000
+  audio_device:
+    driver: spice
+    device: intel-hda
+    enabled: true
+  watchdog:
+    model: i6300esb
+    action: reset
+    enabled: true
+  smbios:
+    manufacturer: Acme Corp
+    product: MyVM
+    version: '1.0'
+    serial: SN0001
+    sku: SKU-001
+    family: Server
+    uuid: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+  amd_sev:
+    type: std
+    allow_smt: false
+    kernel_hashes: false
+    no_debug: false
+    no_key_sharing: false
+  timeout_create: 1800
+  timeout_clone: 1800
+  timeout_start_vm: 300
+  timeout_stop_vm: 300
+  timeout_shutdown_vm: 300
+  timeout_reboot: 300
+  timeout_migrate: 1800
+  timeout_move_disk: 1800
+  description: text
+- name: myvm.example.com
+  vmid: 101
+  node: pve
+  bios: ovmf
+  machine: q35
+  on_boot: true
+  started: true
+  tags:
+  - pulumi
+  networks:
+  - bridge: vmbr0
+  cpu:
+    cores: 2
+    type: host
+  memory:
+    dedicated: 2048
+  disks:
+  - size: 20
+    datastore: local-lvm
+    import_from: local:import/disk.qcow2
+    discard: 'on'
+    ssd: true
+  efi_disk:
+    datastore_id: local-lvm
+    pre_enrolled_keys: false
+  boot_orders:
+  - scsi0
+- name: web01.example.com
+  vmid: 102
+  node: pve
+  tags:
+  - pulumi
+  - web
+  on_boot: true
+  started: true
+  networks:
+  - bridge: vmbr0
+    vlan_id: 100
+  cpu:
+    cores: 2
+    type: host
+  memory:
+    dedicated: 2048
+    floating: 1024
+  clone:
+    vm_id: 9000
+    datastore_id: local-zfs
+    full: true
+  initialization:
+    type: nocloud
+    dns:
+      servers:
+      - 1.1.1.1
+      - 8.8.8.8
+      domain: example.lan
+    ip_configs:
+    - ipv4:
+        address: 10.0.0.10/24
+        gateway: 10.0.0.1
+- name: keep
+  vmid: 190
+  node: pve
+  networks:
+  - bridge: vmbr0
+  started: keep
+  startup: keep
+  on_boot: keep
+- name: template
+  vmid: 9000
+  node: pve
+  networks:
+  - bridge: vmbr0
+  template: true
+containers:
+- name: proxy01
+  vmid: 201
+  node: pve
+  networks:
+  - bridge: vmbr0
+    name: eth0
+    firewall: true
+    rate_limit: 10.0
+    vlan_id: 100
+    mac_address: 52:54:00:ab:cd:ef
+    enabled: true
+    mtu: 1
+  initialization:
+    hostname: proxy01.example.lan
+    ip_configs:
+    - ipv4:
+        address: 10.0.0.20/24
+        gateway: 10.0.0.1
+    dns:
+      servers:
+      - 1.1.1.1
+      - 8.8.8.8
+      domain: example.lan
+  operating_system:
+    template_file_id: local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst
+    type: ubuntu
+  clone:
+    vm_id: 9100
+    datastore_id: local-zfs
+    node_name: text
+  cpu:
+    cores: 2
+    architecture: text
+    units: 1
+  memory:
+    dedicated: 1024
+    swap: 256
+  disk:
+    size: 10
+    datastore: local-zfs
+    acl: true
+    quota: true
+    replicate: true
+    mount_options:
+    - text
+  mount_points:
+  - path: /data
+    volume: local-zfs:subvol-201-disk-1
+    size: 50G
+    backup: true
+    acl: true
+    mount_options:
+    - text
+    quota: true
+    read_only: true
+    replicate: true
+    shared: true
+  features:
+    nesting: true
+    fuse: true
+    keyctl: true
+    mounts:
+    - text
+  unprivileged: true
+  start_on_boot: true
+  pool_id: production
+  protection: false
+  tags:
+  - pulumi
+  - lxc
+  description: text
+  startup: {}
+  started: true
+  template: true
+  hook_script_file_id: text
+  timeout_clone: 1
+  timeout_create: 1
+  timeout_delete: 1
+  timeout_start: 1
+  timeout_update: 1
+- name: keep-ct
+  vmid: 290
+  node: pve
+  networks:
+  - bridge: vmbr0
+  started: keep
+  startup: keep
+  start_on_boot: keep
