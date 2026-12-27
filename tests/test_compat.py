@@ -14,6 +14,17 @@ COMPAT = Path(__file__).parent / "compat"
 SNAPSHOT: dict[str, dict] = json.loads((COMPAT / "state.json").read_text(encoding="utf-8"))
 
 
+def _without_secret_marks(value: object) -> object:
+    """Marking a value as a secret changes how the state is stored, not the resource."""
+    if isinstance(value, dict):
+        if value.keys() == {"$secret"}:
+            return _without_secret_marks(value["$secret"])
+        return {key: _without_secret_marks(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_without_secret_marks(item) for item in value]
+    return value
+
+
 @pytest.fixture(scope="module")
 def registered() -> dict[str, Registered]:
     with pytest.MonkeyPatch.context() as patch:
@@ -28,5 +39,5 @@ def test_same_resources(registered: dict[str, Registered]) -> None:
 def test_resource(name: str, registered: dict[str, Registered]) -> None:
     old, new = SNAPSHOT[name], registered[name]
     assert new.type == old["type"]
-    assert new.inputs == old["inputs"]
+    assert _without_secret_marks(new.inputs) == _without_secret_marks(old["inputs"])
     assert sorted(new.ignore_changes) == old["ignore_changes"]

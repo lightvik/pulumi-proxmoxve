@@ -1,6 +1,5 @@
-pulumi==3.246.0
-pulumi-proxmoxve==8.2.1
-pulumi-tls==5.5.0
+pulumi==3.283.0
+pulumi-proxmoxve==8.9.0
 pydantic==2.14.4
 pyyaml==6.0.5
 jinja2==3.1.6
