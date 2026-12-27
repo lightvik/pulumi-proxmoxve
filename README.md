@@ -88,6 +88,8 @@ docker run --rm -v "$PWD:/workspace" --env-file .env ghcr.io/lightvik/pulumi-pro
 - **SSH.** Нужен только для файлов `snippets` и `backup` и для `idmaps` контейнеров: этого нет в API. Настраивается в `provider.ssh`.
 - **Только root@pam.** Часть настроек Proxmox не разрешает менять с токеном: создание токенов, аккаунты ACME, `kvm_arguments`, `cpu.affinity`, `hostpcis` по `id` и другие. Для них укажите в `provider` вместо токена `username` и `password`.
 
+Что ещё не доделано и не проверено на живом Proxmox VE, собрано в [отдельном списке](docs/known_issues.md).
+
 ## Версии
 
 Тег образа состоит из трёх частей: версия Pulumi, версия провайдера, версия инструмента — например `3.283.0-8.9.0-v0.0.2`. Для постоянной работы указывайте тег целиком, а не `latest`. Что изменилось и что сделать при обновлении, написано в [выпусках](https://github.com/lightvik/pulumi-proxmoxve/releases).
