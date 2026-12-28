@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import runpy
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,7 @@ class Registered:
     depends_on: list[str]
     protect: bool
     delete_before_replace: bool
+    old_names: list[str]
 
 
 class _Echo(pulumi.runtime.Mocks):
@@ -66,9 +68,12 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def run_program(inventory: Path, monkeypatch: Any) -> dict[str, Registered]:
+def run_program(
+    inventory: Path, monkeypatch: Any, old_names: dict[str, str] | None = None
+) -> dict[str, Registered]:
     """Run the program with the given inventory. Keys of the result are Pulumi resource names."""
     monkeypatch.setenv("INVENTORY", str(inventory))
+    monkeypatch.setenv("OLD_NAMES", json.dumps(old_names or {}))
     recorder = _Recorder()
 
     async def main() -> None:
@@ -88,5 +93,6 @@ def run_program(inventory: Path, monkeypatch: Any) -> dict[str, Registered]:
             depends_on=sorted(urn.split("::")[-1] for urn in request.dependencies),
             protect=request.protect,
             delete_before_replace=request.deleteBeforeReplace,
+            old_names=[alias.spec.name for alias in request.aliases if alias.spec.name],
         )
     return result

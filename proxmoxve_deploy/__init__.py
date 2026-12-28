@@ -1,3 +1,3 @@
 """Deploys Proxmox VE resources described in a YAML inventory."""
 
-__version__ = "0.0.2"
+__version__ = "0.0.3"

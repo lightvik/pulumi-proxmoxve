@@ -31,6 +31,8 @@ jobs:
 
       - run: pytest
 
+      - run: shellcheck lab/pve.sh
+
   image:
     runs-on: ubuntu-latest
     steps:
@@ -53,6 +55,7 @@ jobs:
           run --version
           run render
           if run preview; then echo "A new stack was created without a passphrase"; exit 1; fi
+          if run resources; then echo "A stack appeared by itself"; exit 1; fi
           sed -i 's/^PULUMI_CONFIG_PASSPHRASE=.*/PULUMI_CONFIG_PASSPHRASE=ci/' examples/minimal/.env
           run preview
           run resources

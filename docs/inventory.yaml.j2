@@ -723,11 +723,12 @@ firewall:
       enabled: true
       rate: 1/second
       burst: 5
-  aliases:
+  aliases:                                      # общие для кластера, а с vm_id или container_id — только
+                                                # для машины; у разных машин имена могут совпадать
     - name: office                              # обязательно
       cidr: 192.0.2.0/24                        # обязательно
       comment: Office
-  ipsets:
+  ipsets:                                       # то же: кластера или машины
     - name: management                          # обязательно
       comment: Admin access
       cidrs:
@@ -735,6 +736,11 @@ firewall:
           comment: Office
         - name: 192.0.2.13
           nomatch: true                         # исключение
+    - name: ipfilter-net0                       # адреса, разрешённые карте net0 при ipfilter: true
+      node_name: {{ node }}
+      vm_id: 101                                # или container_id
+      cidrs:
+        - name: 10.0.0.21
   security_groups:                              # общие для кластера наборы правил
     - name: web                                 # обязательно
       comment: Web server

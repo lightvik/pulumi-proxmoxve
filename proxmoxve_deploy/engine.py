@@ -15,9 +15,13 @@ from pathlib import Path
 from typing import Any
 
 from .errors import UserError
+from .renames import old_names
 
 PROJECT = Path(__file__).parent / "program"
 STACK = "stack"
+
+_PASSPHRASE = "PULUMI_CONFIG_PASSPHRASE"
+_PASSPHRASE_FILE = "PULUMI_CONFIG_PASSPHRASE_FILE"
 
 _INTERRUPTS = (signal.SIGINT, signal.SIGTERM)
 
@@ -50,14 +54,21 @@ class PulumiFailed(Exception):
 
 
 def pulumi(*args: str, inventory: Path | None = None) -> None:
-    """Run a command and show its output."""
-    environment = {**os.environ, "INVENTORY": str(inventory)} if inventory else None
+    """Run a command and show its output. The inventory is for commands that run the program."""
+    environment = {**os.environ, **_for_program(inventory)} if inventory else None
     with _interruptible() as processes:
         process = subprocess.Popen(["pulumi", *args], cwd=PROJECT, env=environment)
         processes.append(process)
         code = process.wait()
     if code:
         raise PulumiFailed(code)
+
+
+def _for_program(inventory: Path) -> dict[str, str]:
+    state = _run("stack", "export")
+    # Pulumi itself will tell about a state it cannot read. The command may be there to repair it.
+    records = _resources(json.loads(state.stdout)) if state.returncode == 0 else []
+    return {"INVENTORY": str(inventory), "OLD_NAMES": json.dumps(old_names(records))}
 
 
 @contextlib.contextmanager
@@ -90,19 +101,50 @@ def state_directory() -> Path | None:
 
 
 def has_passphrase() -> bool:
-    return bool(os.environ.get("PULUMI_CONFIG_PASSPHRASE"))
+    return bool(os.environ.get(_PASSPHRASE) or os.environ.get(_PASSPHRASE_FILE))
 
 
-def select_stack() -> None:
-    """Open the stack, creating it on the first run."""
-    if directory := state_directory():
-        directory.mkdir(parents=True, exist_ok=True)
-    if _run("stack", "select", STACK).returncode == 0:
+def _accept_passphrase_file() -> None:
+    """Pulumi prefers the variable to the file even when it is empty, and in the image it is."""
+    file = os.environ.get(_PASSPHRASE_FILE)
+    if not file or os.environ.get(_PASSPHRASE):
         return
+    path = Path(file).absolute()  # Pulumi runs in another directory
+    try:
+        empty = not path.read_bytes().strip()
+    except OSError as error:
+        raise UserError(
+            f"{_PASSPHRASE_FILE}: не прочитать {path} ({error.strerror}). "
+            "Это путь внутри контейнера, файл нужно смонтировать"
+        ) from None
+    if empty:
+        raise UserError(f"{_PASSPHRASE_FILE}: файл {path} пуст")
+    os.environ.pop(_PASSPHRASE, None)
+    os.environ[_PASSPHRASE_FILE] = str(path)
+
+
+def select_stack(create: bool = False) -> None:
+    """Open the stack. Only the commands that fill it may create it."""
+    _accept_passphrase_file()
+    directory = state_directory()
+    if directory and create:
+        directory.mkdir(parents=True, exist_ok=True)
+    if not directory or directory.exists():
+        selected = _run("stack", "select", STACK)
+        if selected.returncode == 0:
+            return
+        if "no stack named" not in selected.stderr:
+            raise UserError(f"Состояние не открывается\n{selected.stderr.strip()}")
+    if not create:
+        where = f" в {directory}" if directory else ""
+        raise UserError(
+            f"Стека{where} ещё нет, его создаёт deploy. "
+            "Если он должен быть, проверьте, тот ли каталог смонтирован"
+        )
     if not has_passphrase():
         raise UserError(
-            "Задайте PULUMI_CONFIG_PASSPHRASE: этой фразой шифруются пароли в состоянии. "
-            "Сохраните её, без неё состояние не открыть"
+            f"Задайте {_PASSPHRASE} или {_PASSPHRASE_FILE}: этой фразой шифруются пароли "
+            "в состоянии. Сохраните её, без неё состояние не открыть"
         )
     _quiet("stack", "init", STACK)
 
@@ -115,19 +157,19 @@ def is_locked() -> bool:
 
 def interrupted() -> list[str]:
     """Names of the resources whose creation was cut short: nobody knows whether they exist."""
+    deployment = json.loads(_quiet("stack", "export")).get("deployment") or {}
     return [
         operation["resource"]["urn"].rpartition("::")[2]
-        for operation in _deployment().get("pending_operations") or []
+        for operation in deployment.get("pending_operations") or []
         if operation["type"] == "creating"
     ]
 
 
 def deployed() -> list[Deployed]:
     """Resources of the stack without the provider, in the order they were created."""
-    records = _deployment().get("resources") or []
     return [
         _read(record)
-        for record in records
+        for record in _resources(json.loads(_quiet("stack", "export")))
         if not record["type"].startswith("pulumi:") and not record.get("delete")
     ]
 
@@ -168,8 +210,8 @@ def kept_by_protection(resources: list[Deployed]) -> list[Deployed]:
     return [resource for resource in resources if resource.urn in kept]
 
 
-def _deployment() -> dict[str, Any]:
-    return json.loads(_quiet("stack", "export")).get("deployment") or {}
+def _resources(state: dict[str, Any]) -> list[dict[str, Any]]:
+    return (state.get("deployment") or {}).get("resources") or []
 
 
 def _run(*args: str) -> subprocess.CompletedProcess[str]:
