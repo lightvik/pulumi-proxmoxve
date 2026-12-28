@@ -19,7 +19,11 @@ from proxmoxve_deploy.proxmox_api import TEMPLATE_FUNCTIONS
 from proxmoxve_deploy.template import render
 
 REFERENCE = ROOT / "docs" / "inventory.yaml.j2"
-TEMPLATES = [REFERENCE, *ROOT.glob("examples/*/inventory.yaml.j2")]
+TEMPLATES = [
+    REFERENCE,
+    ROOT / "lab" / "inventory.yaml.j2",
+    *ROOT.glob("examples/*/inventory.yaml.j2"),
+]
 
 SCHEMA = Inventory.model_json_schema()
 

@@ -25,3 +25,6 @@ __pycache__/
 .venv/
 # Rendered from the examples
 /examples/*/inventory.yaml
+
+# The throwaway Proxmox VE
+/lab/.work/

@@ -31,13 +31,17 @@ def _urn(name: str) -> str:
 class Pulumi:
     """Stands in for the Pulumi CLI."""
 
-    def __init__(self) -> None:
+    def __init__(self, state: Path) -> None:
+        self.state = state
+        self.state.mkdir()
         self.calls: list[list[str]] = []
         self.fail: str | None = None
         self.has_stack = True
         self.creating: list[str] = []
+        self.environment: dict[str, str] = {}
 
-    def Popen(self, command: list[str], **_options: Any) -> Any:  # noqa: N802 (stands in for it)
+    def Popen(self, command: list[str], **options: Any) -> Any:  # noqa: N802 (stands in for it)
+        self.environment = options["env"] or {}
         code = self(command).returncode
         return type("Process", (), {"wait": lambda _self: code})()
 
@@ -45,7 +49,8 @@ class Pulumi:
         assert command[0] == "pulumi"
         self.calls.append(command[1:])
         if command[1:3] == ["stack", "select"] and not self.has_stack:
-            return subprocess.CompletedProcess(command, 255, stdout="", stderr="no stack")
+            error = "error: no stack named 'stack' found"
+            return subprocess.CompletedProcess(command, 6, stdout="", stderr=error)
         resources = [{"urn": _urn("proxmox"), "type": "pulumi:providers:proxmoxve"}] + [
             {
                 "urn": _urn(name),
@@ -68,7 +73,7 @@ class Pulumi:
 
 @pytest.fixture
 def pulumi(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Pulumi:
-    fake = Pulumi()
+    fake = Pulumi(tmp_path / "pulumi-state")
     monkeypatch.setattr(subprocess, "run", fake)
     monkeypatch.setattr(subprocess, "Popen", fake.Popen)
     monkeypatch.setenv("PULUMI_CONFIG_PASSPHRASE", "phrase")
@@ -125,8 +130,67 @@ def test_new_stack_needs_a_passphrase(
     assert "Задайте PULUMI_CONFIG_PASSPHRASE" in capsys.readouterr().out
 
     monkeypatch.setenv("PULUMI_CONFIG_PASSPHRASE", "phrase")
+    pulumi.state.rmdir()
     assert main(["deploy", "--yes"]) == 0
     assert ["stack", "init", "stack"] in pulumi.calls
+    assert pulumi.state.exists()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [["resources"], ["cancel"], ["refresh"], ["destroy", "--yes"], ["pulumi", "stack", "output"]],
+)
+@pytest.mark.parametrize("directory", [True, False])
+def test_no_stack_is_created_by_accident(
+    pulumi: Pulumi, capsys: pytest.CaptureFixture[str], command: list[str], directory: bool
+) -> None:
+    pulumi.has_stack = False
+    if not directory:
+        pulumi.state.rmdir()
+    assert main(command) == 1
+    assert pulumi.calls == ([["stack", "select", "stack"]] if directory else [])
+    assert pulumi.state.exists() == directory
+    assert "его создаёт deploy" in capsys.readouterr().out
+
+
+def test_unreadable_state_is_not_a_missing_one(
+    pulumi: Pulumi, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pulumi.fail = "stack"
+    assert main(["deploy", "--yes"]) == 1
+    assert pulumi.calls == [["stack", "select", "stack"]]
+    assert "Состояние не открывается" in capsys.readouterr().out
+
+
+def test_passphrase_from_a_file(
+    pulumi: Pulumi, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(pulumi.state.parent)
+    monkeypatch.setenv("PULUMI_CONFIG_PASSPHRASE", "")
+    monkeypatch.setenv("PULUMI_CONFIG_PASSPHRASE_FILE", "phrase")
+    pulumi.has_stack = False
+
+    assert main(["preview"]) == 1
+    assert "не прочитать" in capsys.readouterr().out
+    file = pulumi.state.parent / "phrase"
+    file.write_text("\n")
+    assert main(["preview"]) == 1
+    assert "пуст" in capsys.readouterr().out
+    assert pulumi.calls == []
+
+    file.write_text("secret\n")
+    assert main(["preview"]) == 0
+    assert ["stack", "init", "stack"] in pulumi.calls
+    assert "PULUMI_CONFIG_PASSPHRASE" not in pulumi.environment
+    assert pulumi.environment["PULUMI_CONFIG_PASSPHRASE_FILE"] == str(file)
+    output = capsys.readouterr().out
+    assert "не задана" not in output and "secret" not in output
+
+
+def test_passphrase_wins_over_the_file(pulumi: Pulumi, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PULUMI_CONFIG_PASSPHRASE_FILE", "/nowhere")
+    assert main(["preview"]) == 0
+    assert pulumi.environment["PULUMI_CONFIG_PASSPHRASE"] == "phrase"
 
 
 def test_existing_stack_opens_with_an_empty_passphrase(
@@ -178,6 +242,24 @@ def test_locked_stack(pulumi: Pulumi, tmp_path: Path, capsys: pytest.CaptureFixt
     assert pulumi.verbs == []
     assert "Стек занят" in capsys.readouterr().out
     assert main(["preview"]) == 0
+    output = capsys.readouterr().out
+    assert "Стек занят" in output and "Создание прервано" not in output
+
+
+def test_preview_warns_about_an_interrupted_creation(
+    pulumi: Pulumi, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pulumi.creating = ["vm1"]
+    assert main(["preview"]) == 0
+    assert pulumi.verbs == ["preview"]
+    output = capsys.readouterr().out
+    assert "• vm1" in output and "refresh --forget" in output
+
+
+def test_program_learns_old_names(pulumi: Pulumi, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(engine, "old_names", lambda _state: {"new": "old"})
+    assert main(["pulumi", "up"]) == 0
+    assert json.loads(pulumi.environment["OLD_NAMES"]) == {"new": "old"}
 
 
 def test_state_goes_to_the_owner_of_the_workspace(
@@ -201,7 +283,7 @@ def test_interrupt_lets_pulumi_finish(tmp_path: Path, number: signal.Signals) ->
     fake = tmp_path / "pulumi"
     fake.write_text(
         "#!/bin/sh\n"
-        "[ $1 = stack ] && exit\n"
+        "[ $1 = stack ] && echo {} && exit\n"
         "trap 'sleep 1; echo finished; exit 7' INT\n"
         "echo ready\n"
         "while :; do sleep 0.1; done\n"

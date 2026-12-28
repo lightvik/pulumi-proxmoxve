@@ -56,6 +56,13 @@ class NodeFirewall(Resource):
         return [ALLOW_RULES]
 
 
+def _address_keys(text: str, guest: int | None) -> list[str]:
+    """Where to look for `name`, `+name`, `dc/name` or `+guest/name`."""
+    scope, _, name = text.removeprefix("+").rpartition("/")
+    owners = {"dc": (None,), "guest": (guest,)}.get(scope, (guest, None))
+    return [f"address:{owner}/{name}" for owner in owners]
+
+
 class Rule(Spec):
     type: str | None = None
     action: str | None = None
@@ -71,12 +78,12 @@ class Rule(Spec):
     macro: str | None = None
     security_group: str | None = None
 
-    def uses(self) -> Iterable[str]:
-        """The security group, aliases and IP sets the rule mentions."""
+    def uses(self, guest: int | None = None) -> Iterable[str]:
+        """The security group, aliases and IP sets that a rule, maybe of a guest, mentions."""
         if self.security_group:
             yield f"security-group:{self.security_group}"
         for entry in re.split(r"[,\s]+", f"{self.source or ''},{self.dest or ''}"):
-            yield f"address:{entry.removeprefix('+').rpartition('/')[2]}"
+            yield from _address_keys(entry, guest)
 
 
 class Scoped(Resource):
@@ -96,16 +103,26 @@ class Scoped(Resource):
         return [f"guest:{self.guest()}"]
 
 
-class FirewallAlias(Scoped):
+class Address(Scoped):
+    """An alias or an IP set. Its name is unique only within the cluster or within one guest."""
+
+    name: str
+
+    def resource_name(self) -> str:
+        # Proxmox wants a letter first, so no name in the cluster looks like "100-office".
+        guest = self.guest()
+        return self.label.format(name=f"{guest}-{self.name}" if guest else self.name)
+
+    def provides(self) -> Iterable[str]:
+        return [*super().provides(), f"address:{self.guest()}/{self.name}"]
+
+
+class FirewallAlias(Address):
     sdk_class: ClassVar[str] = "firewall.AliasLegacy"
     label: ClassVar[str] = "fw-alias-{name}"
 
-    name: str
     cidr: str
     comment: str | None = None
-
-    def provides(self) -> Iterable[str]:
-        return [*super().provides(), f"address:{self.name}"]
 
 
 class IpsetEntry(Spec):
@@ -114,21 +131,19 @@ class IpsetEntry(Spec):
     nomatch: bool | None = None
 
 
-class Ipset(Scoped):
+class Ipset(Address):
     sdk_class: ClassVar[str] = "firewall.IpsetLegacy"
     label: ClassVar[str] = "fw-ipset-{name}"
 
-    name: str
     comment: str | None = None
     cidrs: list[IpsetEntry] | None = None
 
-    def provides(self) -> Iterable[str]:
-        return [*super().provides(), f"address:{self.name}"]
-
     def requires(self) -> Iterable[str]:
+        yield from super().requires()
         # An entry may be the name of an alias.
-        entries = (entry.name.rpartition("/")[2] for entry in self.cidrs or [])
-        return [*super().requires(), *(f"address:{name}" for name in entries if name != self.name)]
+        own = f"address:{self.guest()}/{self.name}"
+        for entry in self.cidrs or []:
+            yield from (key for key in _address_keys(entry.name, self.guest()) if key != own)
 
 
 class FirewallOptions(Scoped):
@@ -161,7 +176,7 @@ class FirewallRules(Scoped):
     def requires(self) -> Iterable[str]:
         yield from super().requires()
         for rule in self.rules or []:
-            yield from rule.uses()
+            yield from rule.uses(self.guest())
 
 
 class SecurityGroup(Resource):

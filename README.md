@@ -32,7 +32,7 @@ docker run -it --rm -v "$PWD:/workspace" --env-file .env ghcr.io/lightvik/pulumi
 Откроется меню. **Preview** покажет, что изменится, **Deploy** — покажет, спросит и применит.
 
 > [!IMPORTANT]
-> Задайте `PULUMI_CONFIG_PASSPHRASE` в `.env`: этой фразой шифруются пароли в `pulumi-state/`, без неё инструмент не начнёт работу. Сохраните её: без фразы, с которой состояние создано, оно не откроется.
+> Задайте `PULUMI_CONFIG_PASSPHRASE` в `.env`: этой фразой шифруются пароли в `pulumi-state/`, без неё инструмент не начнёт работу. Сохраните её: без фразы, с которой состояние создано, оно не откроется. Если фраза лежит в файле, смонтируйте его и укажите путь внутри контейнера в `PULUMI_CONFIG_PASSPHRASE_FILE`, а `PULUMI_CONFIG_PASSPHRASE` не задавайте.
 
 ## Что можно описать
 
@@ -92,7 +92,7 @@ docker run --rm -v "$PWD:/workspace" --env-file .env ghcr.io/lightvik/pulumi-pro
 
 ## Версии
 
-Тег образа состоит из трёх частей: версия Pulumi, версия провайдера, версия инструмента — например `3.283.0-8.9.0-v0.0.2`. Для постоянной работы указывайте тег целиком, а не `latest`. Что изменилось и что сделать при обновлении, написано в [выпусках](https://github.com/lightvik/pulumi-proxmoxve/releases).
+Тег образа состоит из трёх частей: версия Pulumi, версия провайдера, версия инструмента — например `3.283.0-8.9.0-v0.0.3`. Для постоянной работы указывайте тег целиком, а не `latest`. Что изменилось и что сделать при обновлении, написано в [выпусках](https://github.com/lightvik/pulumi-proxmoxve/releases).
 
 ## Разработка
 
@@ -101,5 +101,7 @@ pip install -r requirements-dev.txt
 ruff format . && ruff check . && mypy && pytest
 docker build -t pulumi-proxmoxve .
 ```
+
+Перед выпуском инструмент проверяют на одноразовом Proxmox VE, его поднимает [скрипт](lab/README.md).
 
 Устройство кода и правила — в [AGENTS.md](AGENTS.md). О том, какую часть работы сделал ИИ, — в [AI.md](AI.md).

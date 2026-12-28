@@ -186,6 +186,35 @@ def test_cluster_firewall_starts_after_the_rules_that_keep_access() -> None:
     }
 
 
+def test_guests_may_have_addresses_of_the_same_name() -> None:
+    def rules(guest: dict[str, Any], source: str) -> dict[str, Any]:
+        return {"name": f"{guest}", "rules": [{"action": "ACCEPT", "source": source}], **guest}
+
+    web, ct = {"vm_id": 100}, {"container_id": 101}
+    addresses = [{"name": "office", "cidr": "10.0.0.1", **guest} for guest in ({}, web, ct)]
+    result = dependencies(
+        vms=[vm("web", 100)],
+        firewall={
+            "aliases": addresses,
+            "ipsets": [{"name": "ipfilter-net0", "cidrs": [{"name": "office"}], **web}]
+            + [{"name": "ipfilter-net0", "cidrs": [{"name": "guest/office"}], **ct}],
+            "rules": [
+                rules(web, "+guest/ipfilter-net0,dc/office"),
+                rules(ct, "+ipfilter-net0"),
+            ],
+        },
+    )
+    assert result["fw-alias-100-office"] == {"web"}
+    assert result["fw-ipset-100-ipfilter-net0"] == {
+        "web",
+        "fw-alias-100-office",
+        "fw-alias-office",
+    }
+    assert result["fw-ipset-101-ipfilter-net0"] == {"fw-alias-101-office"}
+    assert result[f"fw-rules-{web}"] == {"web", "fw-ipset-100-ipfilter-net0", "fw-alias-office"}
+    assert result[f"fw-rules-{ct}"] == {"fw-ipset-101-ipfilter-net0"}
+
+
 def test_access_objects_follow_each_other() -> None:
     result = dependencies(
         rbac={

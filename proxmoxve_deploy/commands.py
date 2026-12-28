@@ -25,6 +25,11 @@ WORKSPACE = Path(os.environ.get("WORKSPACE", "/workspace"))
 INVENTORY = WORKSPACE / "inventory.yaml"
 TEMPLATE = WORKSPACE / "inventory.yaml.j2"
 
+_LOCKED = (
+    "Стек занят: сейчас идёт другой запуск или прошлый был прерван. "
+    "Если других запусков нет, выполните cancel"
+)
+
 console = Console(highlight=False)
 
 
@@ -38,14 +43,19 @@ def render() -> None:
 
 def preview() -> None:
     render()
-    _open_stack()
+    _open_stack(create=True)
+    if engine.is_locked():
+        console.print(f"[yellow]{_LOCKED}[/yellow]")
+    elif names := engine.interrupted():
+        _explain_interrupted(names)
+        console.print("[yellow]Когда проверите, выполните refresh --forget[/yellow]")
     _preview()
 
 
 def deploy(yes: bool = False) -> None:
     _require_terminal(yes)
     render()
-    _open_stack()
+    _open_stack(create=True)
     _refresh(ask=not yes)
     _preview()
     if not yes and not _confirm("Применить изменения?"):
@@ -128,8 +138,8 @@ def return_files() -> None:
             _give_to_owner(path)
 
 
-def _open_stack() -> None:
-    engine.select_stack()
+def _open_stack(create: bool = False) -> None:
+    engine.select_stack(create)
     if not engine.has_passphrase():
         console.print(
             "[yellow]PULUMI_CONFIG_PASSPHRASE не задана: пароли из pulumi-state/ прочитает любой, "
@@ -140,10 +150,7 @@ def _open_stack() -> None:
 
 def _refresh(ask: bool, forget: bool = False) -> None:
     if engine.is_locked():
-        raise UserError(
-            "Стек занят: сейчас идёт другой запуск или прошлый был прерван. "
-            "Если других запусков нет, выполните cancel"
-        )
+        raise UserError(_LOCKED)
     options = []
     if names := engine.interrupted():
         _explain_interrupted(names)

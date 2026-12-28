@@ -22,11 +22,13 @@ pulumi up ──► program/__main__.py: registers every resource ◄───�
 | `proxmoxve_deploy/yaml_reader.py` | Reads YAML without its traps: base-60 and octal numbers, dates, repeated keys |
 | `proxmoxve_deploy/models/` | One class per resource: fields, SDK class, Pulumi name, dependencies |
 | `proxmoxve_deploy/graph.py` | Orders the resources |
+| `proxmoxve_deploy/renames.py` | Old Pulumi names of renamed resources, taken from the state |
 | `proxmoxve_deploy/program/` | The Pulumi program. Knows nothing about particular resource types |
 | `docs/inventory.yaml.j2` | Reference of every field |
 | `docs/known_issues.md` | Known gaps and what was never tried on a real Proxmox VE |
 | `examples/` | Inventories to start from |
 | `tests/compat/` | An inventory and what version 0.0.1 registered for it |
+| `lab/` | A throwaway Proxmox VE for checks before a release |
 
 ## Adding a resource or a field
 
@@ -40,10 +42,10 @@ The tests then check the rest: `test_contract.py` compares the models with the S
 
 ## Rules
 
-- **Never change `label`, the project name or the stack name.** They are part of the state: Pulumi would delete the resource and create it again, for a VM together with its disks. If the SDK class changes, register the resource with an alias of the old type. `test_compat.py` guards this: it compares with what version 0.0.1 registered.
+- **Never change `label`, the project name or the stack name.** They are part of the state: Pulumi would delete the resource and create it again, for a VM together with its disks. If the SDK class changes, register the resource with an alias of the old type. If a name has to change, add the old one to `renames.py`. `test_compat.py` guards this: it compares with what version 0.0.1 registered.
 - Messages for the user are in Russian and say what to do. They never contain values from the inventory: those may be secrets.
 - Errors the user can fix are `UserError`. Everything else should fail with a traceback.
-- Mocks accept values that the real provider rejects. Before a release, run `preview` of the reference and `deploy` of a real inventory against a throwaway Proxmox VE.
+- Mocks accept values that the real provider rejects. Before a release, run `preview` of the reference and go through the checks in `lab/README.md` on a throwaway Proxmox VE.
 - Keep `docs/known_issues.md` current: remove what you fixed or tried on a real Proxmox VE, add what you found and left.
 
 ## Checks
@@ -51,6 +53,7 @@ The tests then check the rest: `test_contract.py` compares the models with the S
 ```bash
 pip install -r requirements-dev.txt
 ruff format . && ruff check . && mypy && pytest
+shellcheck lab/pve.sh
 ```
 
 ## Updating versions and releasing

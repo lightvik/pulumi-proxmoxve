@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from operator import attrgetter
 from pathlib import Path
@@ -38,6 +39,7 @@ def connect(settings: Provider) -> pulumi_proxmoxve.Provider:
 def main() -> None:
     inventory = load_inventory(Path(os.environ["INVENTORY"]))
     provider = connect(inventory.provider)
+    old_names = json.loads(os.environ.get("OLD_NAMES", "{}"))
     registered: dict[str, pulumi.Resource] = {}
 
     for resource, dependencies in plan(inventory):
@@ -49,6 +51,7 @@ def main() -> None:
             # Names and IDs in Proxmox are unique: a replacement cannot exist next to the original.
             delete_before_replace=True,
             protect=getattr(resource, "protect", False),
+            aliases=[pulumi.Alias(name=old_names[name])] if name in old_names else None,
         )
         sdk_class = attrgetter(resource.sdk_class)(pulumi_proxmoxve)
         registered[name] = sdk_class(name, **hide_secrets(resource.sdk_args()), opts=options)

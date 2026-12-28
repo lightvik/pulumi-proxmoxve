@@ -1,0 +1,68 @@
+# Инвентарь для проверки на стенде. Копируется в рабочий каталог при первом запуске, меняйте копию.
+provider:
+  endpoint: {{ env.PROXMOX_ENDPOINT }}
+  api_token: {{ env.PROXMOX_API_TOKEN | tojson }}
+  insecure: true
+
+pools:
+  - id: lab
+
+# Машины подключаем только сюда. В vmbr0 они получили бы по DHCP адрес самого узла.
+network_bridges:
+  - node: pve
+    name: vmbr1
+
+downloads:
+  - name: cirros
+    node: pve
+    datastore: local
+    content_type: import
+    url: https://github.com/cirros-dev/cirros/releases/download/0.6.3/cirros-0.6.3-x86_64-disk.img
+    filename: cirros.qcow2
+    overwrite: false
+
+vms:
+{% for vmid in [101, 102] %}
+  - name: vm{{ vmid }}
+    vmid: {{ vmid }}
+    node: pve
+    pool_id: lab
+    stop_on_destroy: true  # cirros не выключается по команде Proxmox
+    cpu:
+      cores: 1
+    memory:
+      dedicated: 256
+    networks:
+      - bridge: vmbr1
+    disks:
+      - size: 1
+        datastore: local-lvm
+        import_from: local:import/cirros.qcow2
+    agent:
+      enabled: false
+    initialization:
+      ip_configs:
+        - ipv4:
+            address: 10.99.0.{{ vmid }}/24
+      user_account:
+        username: cirros
+        password: {{ env.VM_PASSWORD | tojson }}
+{% endfor %}
+
+firewall:
+  options:
+{% for vmid in [101, 102] %}
+    - name: vm{{ vmid }}
+      node_name: pve
+      vm_id: {{ vmid }}
+      enabled: true
+      ipfilter: true
+{% endfor %}
+  ipsets:
+{% for vmid in [101, 102] %}
+    - name: ipfilter-net0
+      node_name: pve
+      vm_id: {{ vmid }}
+      cidrs:
+        - name: 10.99.0.{{ vmid }}
+{% endfor %}
